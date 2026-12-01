@@ -29,14 +29,19 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float acceleration = 60f;
     [SerializeField] private float deceleration = 80f;
     [SerializeField] private float airAcceleration = 5f;
+    [SerializeField] private float airWishSpeed = 3.5f;
+    [SerializeField] private float maxAirSpeed = 16f;
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
 
     private bool isSliding;
     private bool slideRequested;
     private bool wasGrounded;
-    [SerializeField] private bool autoBunnyHop = true;
-    private bool jumpHeld;
+    [SerializeField] private float airDragPerFailedJump = 1.5f;
+    [SerializeField] private int maxFailedAirJumps = 5;
+
+    private int failedAirJumps = 0;
+    private float activeJumpDrag = 0f;
 
     void Start()
     {
@@ -62,8 +67,6 @@ public class PlayerMovement : MonoBehaviour
         {
             slideRequested = true;
         }
-
-        jumpHeld = input.actions["Jump"].IsPressed();
 
         if (input.actions["Jump"].WasPressedThisFrame())
         {
@@ -154,7 +157,12 @@ public class PlayerMovement : MonoBehaviour
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
 
-        bool shouldJump = isGrounded && (jumpRequested || (autoBunnyHop && jumpHeld));
+        bool shouldJump = isGrounded && jumpRequested;
+
+        if (jumpRequested && !isGrounded)
+        {
+            failedAirJumps = Mathf.Min(failedAirJumps + 1, maxFailedAirJumps);
+        }
 
         bool justLanded = isGrounded && !wasGrounded;
 
@@ -204,12 +212,21 @@ public class PlayerMovement : MonoBehaviour
         {
             changeSpeed = airAcceleration;
 
-            if (moveInput == Vector2.zero)
+            Vector3 wishDirection = movement.normalized;
+            float wishSpeed = Mathf.Min(movement.magnitude, airWishSpeed);
+
+            float speedInDirection = Vector3.Dot(currentVelocity, wishDirection);
+            float speedToAdd = wishSpeed - speedInDirection;
+
+            movement = currentVelocity;
+
+            if (moveInput != Vector2.zero && speedToAdd > 0f)
             {
-                movement = currentVelocity;
-            } else if (currentVelocity.magnitude > movement.magnitude)
-            {
-                movement = movement.normalized * currentVelocity.magnitude;
+                float addedSpeed = Mathf.Min(speedToAdd, airAcceleration * Time.fixedDeltaTime);
+
+                movement = movement + wishDirection * addedSpeed;
+
+                movement = Vector3.ClampMagnitude(movement, Mathf.Max(maxAirSpeed, currentVelocity.magnitude));
             }
         }
 
@@ -217,11 +234,19 @@ public class PlayerMovement : MonoBehaviour
 
         movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
 
+        if (!isGrounded)
+        {
+            movement = Vector3.MoveTowards(movement, Vector3.zero, activeJumpDrag * Time.fixedDeltaTime);
+        }
+
         movement.y = rb.linearVelocity.y;
 
         if (shouldJump)
         {
             movement.y = jumpSpeed;
+
+            activeJumpDrag = failedAirJumps * airDragPerFailedJump;
+            failedAirJumps = 0;
         }
 
         jumpRequested = false;
