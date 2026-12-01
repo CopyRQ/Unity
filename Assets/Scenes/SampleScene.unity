@@ -131,7 +131,7 @@ GameObject:
   - component: {fileID: 193406600}
   - component: {fileID: 193406599}
   - component: {fileID: 193406598}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: CeilingTest
   m_TagString: Untagged
   m_Icon: {fileID: 0}

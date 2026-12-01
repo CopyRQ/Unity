@@ -29,6 +29,11 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float acceleration = 60f;
     [SerializeField] private float deceleration = 80f;
     [SerializeField] private float airAcceleration = 5f;
+    [SerializeField] private float slideDuration = 0.8f;
+    [SerializeField] private float slideDeceleration = 6f;
+    [SerializeField] private float minimumSlideSpeed = 7f;
+    private float slideTimeRemaining = 0f;
+    private bool slideRequested;
 
     void Start()
     {
@@ -45,8 +50,15 @@ public class PlayerMovement : MonoBehaviour
     {
         moveInput = input.actions["Move"].ReadValue<Vector2>();
         lookInput = input.actions["Look"].ReadValue<Vector2>();
+
         isSprinting = input.actions["Sprint"].IsPressed();
         isCrouching = input.actions["Crouch"].IsPressed();
+
+        if (input.actions["Crouch"].WasPressedThisFrame())
+        {
+            slideRequested = true;
+        }
+
         if (input.actions["Jump"].WasPressedThisFrame())
         {
             jumpRequested = true;
@@ -110,7 +122,7 @@ public class PlayerMovement : MonoBehaviour
         float centerY = Mathf.Lerp(0f, -0.4f, crouchProgress);
         playerCollider.center = new Vector3(0f, centerY, 0f);
 
-        float cameraY = Mathf.Lerp(1f, 0.2f, crouchProgress);
+        float cameraY = Mathf.Lerp(0.85f, 0.05f, crouchProgress);
         playerCam.localPosition = new Vector3(0f, cameraY, 0f);
 
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
@@ -135,9 +147,29 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
+
+        if (slideRequested && isGrounded && isSprinting && isCrouching && currentVelocity.magnitude >= minimumSlideSpeed)
+        {
+            slideTimeRemaining = slideDuration;
+        }
+
+        slideRequested = false;
+
+        if (!isGrounded || !isCrouching)
+        {
+            slideTimeRemaining = 0f;
+        }
+
         float changeSpeed = acceleration;
 
-        if (isGrounded)
+        if (slideTimeRemaining > 0f)
+        {
+            movement = Vector3.zero;
+            changeSpeed = slideDeceleration;
+
+            slideTimeRemaining = Mathf.Max(0f, slideTimeRemaining - Time.fixedDeltaTime);
+        }
+        else if (isGrounded)
         {
             if (moveInput == Vector2.zero)
             {
