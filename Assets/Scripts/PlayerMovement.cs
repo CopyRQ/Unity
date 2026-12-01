@@ -25,6 +25,9 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private Transform playerModel;
     [SerializeField] private float crouchTransitionSpeed = 15f;
     private float crouchProgress = 0f;
+    [SerializeField] private float acceleration = 30f;
+    [SerializeField] private float deceleration = 40f;
+
     void Start()
     {
         rb = GetComponent<Rigidbody>();
@@ -94,6 +97,18 @@ public class PlayerMovement : MonoBehaviour
         {
             movement = movement * moveSpeed;
         }
+        
+        Vector3 currentVelocity = rb.linearVelocity;
+        currentVelocity.y = 0f;
+        float changeSpeed = acceleration;
+
+        if (moveInput == Vector2.zero)
+        {
+            changeSpeed = deceleration;
+        }
+
+        movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
+
         movement.y = rb.linearVelocity.y;
 
         if (jumpRequested && isGrounded)
