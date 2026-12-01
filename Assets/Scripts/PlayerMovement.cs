@@ -25,8 +25,9 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private Transform playerModel;
     [SerializeField] private float crouchTransitionSpeed = 15f;
     private float crouchProgress = 0f;
-    [SerializeField] private float acceleration = 30f;
-    [SerializeField] private float deceleration = 40f;
+    [SerializeField] private float acceleration = 60f;
+    [SerializeField] private float deceleration = 80f;
+    [SerializeField] private float airAcceleration = 5f;
 
     void Start()
     {
@@ -59,6 +60,8 @@ public class PlayerMovement : MonoBehaviour
 
     void FixedUpdate()
     {
+        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundLayer) && rb.linearVelocity.y <= 0.1f;
+
         float targetCrouch = 0f;
 
         if (isCrouching)
@@ -66,7 +69,17 @@ public class PlayerMovement : MonoBehaviour
             targetCrouch = 1f;
         }
 
+        float previousCrouchProgress = crouchProgress;
+
         crouchProgress = Mathf.MoveTowards(crouchProgress, targetCrouch, crouchTransitionSpeed * Time.fixedDeltaTime);
+        
+        float crouchDifference = crouchProgress - previousCrouchProgress;
+        float heightChange = crouchDifference * 0.8f;
+
+        if (!isGrounded)
+        {
+            rb.position = rb.position + Vector3.up * heightChange;
+        }
 
         playerCollider.height = Mathf.Lerp(2f, 1.2f, crouchProgress);
 
@@ -79,8 +92,6 @@ public class PlayerMovement : MonoBehaviour
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
         playerModel.localScale = new Vector3(1f, modelScaleY, 1f);
         playerModel.localPosition = new Vector3(0f, centerY, 0f);
-
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundLayer);
 
         rb.MoveRotation(Quaternion.Euler(0f, playerRotation, 0f));
 
@@ -97,15 +108,32 @@ public class PlayerMovement : MonoBehaviour
         {
             movement = movement * moveSpeed;
         }
-        
+
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
         float changeSpeed = acceleration;
 
-        if (moveInput == Vector2.zero)
+        if (isGrounded)
         {
-            changeSpeed = deceleration;
+            if (moveInput == Vector2.zero)
+            {
+                changeSpeed = deceleration;
+            }
         }
+        else
+        {
+            changeSpeed = airAcceleration;
+
+            if (moveInput == Vector2.zero)
+            {
+                movement = currentVelocity;
+            } else if (currentVelocity.magnitude > movement.magnitude)
+            {
+                movement = movement.normalized * currentVelocity.magnitude;
+            }
+        }
+
+
 
         movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
 
