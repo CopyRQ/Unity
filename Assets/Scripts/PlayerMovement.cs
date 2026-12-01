@@ -35,6 +35,8 @@ public class PlayerMovement : MonoBehaviour
     private bool isSliding;
     private bool slideRequested;
     private bool wasGrounded;
+    [SerializeField] private bool autoBunnyHop = true;
+    private bool jumpHeld;
 
     void Start()
     {
@@ -60,6 +62,8 @@ public class PlayerMovement : MonoBehaviour
         {
             slideRequested = true;
         }
+
+        jumpHeld = input.actions["Jump"].IsPressed();
 
         if (input.actions["Jump"].WasPressedThisFrame())
         {
@@ -150,6 +154,8 @@ public class PlayerMovement : MonoBehaviour
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
 
+        bool shouldJump = isGrounded && (jumpRequested || (autoBunnyHop && jumpHeld));
+
         bool justLanded = isGrounded && !wasGrounded;
 
         if (isGrounded && isCrouching && currentVelocity.magnitude >= minimumSlideSpeed)
@@ -162,7 +168,14 @@ public class PlayerMovement : MonoBehaviour
 
         slideRequested = false;
 
-        if (!isCrouching || (isGrounded && currentVelocity.magnitude <= crouchSpeed))
+        float slideEndSpeed = crouchSpeed;
+
+        if (moveInput == Vector2.zero)
+        {
+            slideEndSpeed = 0.05f;
+        }
+
+        if (!isCrouching || (isGrounded && currentVelocity.magnitude <= slideEndSpeed))
         {
             isSliding = false;
         }
@@ -171,7 +184,11 @@ public class PlayerMovement : MonoBehaviour
 
         float changeSpeed = acceleration;
 
-        if (isSliding && isGrounded)
+        if (shouldJump)
+        {
+            movement = currentVelocity;
+        }
+        else if (isSliding && isGrounded)
         {
             movement = Vector3.zero;
             changeSpeed = slideDeceleration;
@@ -202,7 +219,7 @@ public class PlayerMovement : MonoBehaviour
 
         movement.y = rb.linearVelocity.y;
 
-        if (jumpRequested && isGrounded)
+        if (shouldJump)
         {
             movement.y = jumpSpeed;
         }
