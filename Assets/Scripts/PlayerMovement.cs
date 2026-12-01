@@ -23,6 +23,8 @@ public class PlayerMovement : MonoBehaviour
     private bool isCrouching;
     private CapsuleCollider playerCollider;
     [SerializeField] private Transform playerModel;
+    [SerializeField] private float crouchTransitionSpeed = 15f;
+    private float crouchProgress = 0f;
     void Start()
     {
         rb = GetComponent<Rigidbody>();
@@ -54,24 +56,27 @@ public class PlayerMovement : MonoBehaviour
 
     void FixedUpdate()
     {
+        float targetCrouch = 0f;
+
         if (isCrouching)
         {
-            playerCollider.height = 1.2f;
-            playerCollider.center = new Vector3(0f, -0.4f, 0f);
-            playerCam.localPosition = new Vector3(0f, 0.2f, 0f);
+            targetCrouch = 1f;
+        }
 
-            playerModel.localScale = new Vector3(1f, 0.6f, 1f);
-            playerModel.localPosition = new Vector3(0f, -0.4f, 0f);
-        }
-        else
-        {
-            playerCollider.height = 2f;
-            playerCollider.center = new Vector3(0f, 0f, 0f);
-            playerCam.localPosition = new Vector3(0f, 1f, 0f);
-            
-            playerModel.localScale = new Vector3(1f, 1f, 1f);
-            playerModel.localPosition = new Vector3(0f, 0f, 0f);
-        }
+        crouchProgress = Mathf.MoveTowards(crouchProgress, targetCrouch, crouchTransitionSpeed * Time.fixedDeltaTime);
+
+        playerCollider.height = Mathf.Lerp(2f, 1.2f, crouchProgress);
+
+        float centerY = Mathf.Lerp(0f, -0.4f, crouchProgress);
+        playerCollider.center = new Vector3(0f, centerY, 0f);
+
+        float cameraY = Mathf.Lerp(1f, 0.2f, crouchProgress);
+        playerCam.localPosition = new Vector3(0f, cameraY, 0f);
+
+        float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
+        playerModel.localScale = new Vector3(1f, modelScaleY, 1f);
+        playerModel.localPosition = new Vector3(0f, centerY, 0f);
+
         isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundLayer);
 
         rb.MoveRotation(Quaternion.Euler(0f, playerRotation, 0f));
