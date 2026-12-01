@@ -100,7 +100,7 @@ public class PlayerMovement : MonoBehaviour
         float crouchDifference = crouchProgress - previousCrouchProgress;
         float heightChange = crouchDifference * 0.8f;
 
-        if (!isGrounded)
+        if (!nearGround)
         {
             rb.position = rb.position + Vector3.up * heightChange;
         }
