@@ -15,6 +15,7 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private LayerMask groundLayer;
     [SerializeField] private float groundCheckDistance = 1.1f;
     private bool isGrounded;
+    private bool nearGround;
     [SerializeField] private float jumpSpeed = 5f;
     private bool jumpRequested;
     [SerializeField] private float sprintSpeed = 10f;
@@ -62,22 +63,24 @@ public class PlayerMovement : MonoBehaviour
     {
         Vector3 standingPosition = rb.position;
 
-        if (!isGrounded)
+        if (!nearGround)
         {
             standingPosition = standingPosition - Vector3.up * crouchProgress * 0.8f;
         }
 
-        Vector3 bottom = standingPosition - Vector3.up * 0.5f;
-        Vector3 top = standingPosition + Vector3.up * 0.5f;
+        Vector3 bottom = standingPosition - Vector3.up * 0.45f;
+        Vector3 top = standingPosition + Vector3.up * 0.55f;
 
-        bool blocked = Physics.CheckCapsule(bottom, top, 0.48f, groundLayer, QueryTriggerInteraction.Ignore);
+        bool blocked = Physics.CheckCapsule(bottom, top, playerCollider.radius, groundLayer, QueryTriggerInteraction.Ignore);
 
         return !blocked;
     }
 
     void FixedUpdate()
     {
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundLayer) && rb.linearVelocity.y <= 0.1f;
+        nearGround = Physics.Raycast(rb.position, Vector3.down, groundCheckDistance, groundLayer, QueryTriggerInteraction.Ignore);
+
+        isGrounded = nearGround && rb.linearVelocity.y <= 0.1f;
 
         float targetCrouch = 0f;
 
