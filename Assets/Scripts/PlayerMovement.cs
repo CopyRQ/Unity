@@ -58,6 +58,23 @@ public class PlayerMovement : MonoBehaviour
         playerRotation = playerRotation + lookInput.x * mouseSens;
     }
 
+    private bool CanStandUp()
+    {
+        Vector3 standingPosition = rb.position;
+
+        if (!isGrounded)
+        {
+            standingPosition = standingPosition - Vector3.up * crouchProgress * 0.8f;
+        }
+
+        Vector3 bottom = standingPosition - Vector3.up * 0.5f;
+        Vector3 top = standingPosition + Vector3.up * 0.5f;
+
+        bool blocked = Physics.CheckCapsule(bottom, top, 0.48f, groundLayer, QueryTriggerInteraction.Ignore);
+
+        return !blocked;
+    }
+
     void FixedUpdate()
     {
         isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundLayer) && rb.linearVelocity.y <= 0.1f;
@@ -68,11 +85,15 @@ public class PlayerMovement : MonoBehaviour
         {
             targetCrouch = 1f;
         }
+        else if (crouchProgress > 0f && !CanStandUp())
+        {
+            targetCrouch = crouchProgress;
+        }
 
         float previousCrouchProgress = crouchProgress;
 
         crouchProgress = Mathf.MoveTowards(crouchProgress, targetCrouch, crouchTransitionSpeed * Time.fixedDeltaTime);
-        
+
         float crouchDifference = crouchProgress - previousCrouchProgress;
         float heightChange = crouchDifference * 0.8f;
 
@@ -97,7 +118,7 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 movement = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-        if (isCrouching)
+        if (isCrouching || crouchProgress > 0.01f)
         {
             movement = movement * crouchSpeed;
         }
