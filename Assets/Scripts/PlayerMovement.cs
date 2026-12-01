@@ -45,8 +45,14 @@ public class PlayerMovement : MonoBehaviour
 
     private int failedAirJumps = 0;
     private float activeJumpDrag = 0f;
-    private bool jumpBuffered;
+    [SerializeField] private float jumpBufferTime = 0.12f;
+    private float jumpBufferRemaining;
     [SerializeField] private bool showMovementDebug = true;
+    [SerializeField] private float maxStamina = 3f;
+    [SerializeField] private float staminaRechargeTime = 4.5f;
+    private float stamina;
+    [SerializeField] private float airJumpSpeed = 5f;
+    private bool airJumpUsed;
 
     void Start()
     {
@@ -54,6 +60,7 @@ public class PlayerMovement : MonoBehaviour
         input = GetComponent<PlayerInput>();
         playerCollider = GetComponent<CapsuleCollider>();
         playerCam.GetComponent<Camera>().nearClipPlane = 0.03f;
+        stamina = maxStamina;
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
@@ -125,11 +132,31 @@ public class PlayerMovement : MonoBehaviour
         return Vector3.ClampMagnitude(velocity, Mathf.Max(maxAirSpeed, speed));
     }
 
+    private bool TrySpendStamina(float amount)
+    {
+        if (stamina < amount)
+        {
+            return false;
+        }
+
+        stamina = stamina - amount;
+
+        return true;
+    }
+
     void FixedUpdate()
     {
+        stamina = Mathf.MoveTowards(stamina, maxStamina, Time.fixedDeltaTime / staminaRechargeTime);
+
         nearGround = Physics.Raycast(rb.position, Vector3.down, groundCheckDistance, groundLayer, QueryTriggerInteraction.Ignore);
 
         isGrounded = nearGround && rb.linearVelocity.y <= 0.1f;
+
+        if (isGrounded)
+        {
+            airJumpUsed = false;
+            activeJumpDrag = 0f;
+        }
 
         float targetCrouch = 0f;
 
@@ -185,17 +212,26 @@ public class PlayerMovement : MonoBehaviour
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
 
-        if (jumpRequested)
-        {
-            jumpBuffered = true;
+        jumpBufferRemaining = Mathf.Max(0f, jumpBufferRemaining - Time.fixedDeltaTime);
 
-            if (!isGrounded)
+        bool shouldJump = isGrounded && (jumpRequested || jumpBufferRemaining > 0f);
+
+        bool shouldAirJump = false;
+
+        if (jumpRequested && !isGrounded)
+        {
+            if (!airJumpUsed && TrySpendStamina(1f))
+            {
+                shouldAirJump = true;
+                airJumpUsed = true;
+            }
+            else
             {
                 failedAirJumps = Mathf.Min(failedAirJumps + 1, maxFailedAirJumps);
+
+                jumpBufferRemaining = jumpBufferTime;
             }
         }
-
-        bool shouldJump = isGrounded && jumpBuffered;
 
         bool justLanded = isGrounded && !wasGrounded;
 
@@ -271,9 +307,14 @@ public class PlayerMovement : MonoBehaviour
             activeJumpDrag = failedAirJumps * airDragPerFailedJump;
 
             failedAirJumps = 0;
-            jumpBuffered = false;
+            jumpBufferRemaining = 0f;
         }
+        else if (shouldAirJump)
+        {
+            movement.y = airJumpSpeed;
 
+            jumpBufferRemaining = 0f;
+        }
         jumpRequested = false;
 
         rb.linearVelocity = movement;        
@@ -310,7 +351,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 210), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 285), "Movement Debug");
 
         GUI.Label(new Rect(20, 40, 240, 25), $"Speed: {horizontalSpeed:F2} m/s");
 
@@ -325,5 +366,9 @@ public class PlayerMovement : MonoBehaviour
         GUI.Label(new Rect(20, 165, 240, 25), $"Grounded: {isGrounded}");
 
         GUI.Label(new Rect(20, 190, 240, 25), $"Sliding: {isSliding}");
+
+        GUI.Label(new Rect(20, 215, 240, 25), $"Stamina: {stamina:F2} / {maxStamina}");
+
+        GUI.Label(new Rect(20, 240, 240, 25), $"Air Jump Available: {!airJumpUsed && stamina >= 1f}");
     }
 }

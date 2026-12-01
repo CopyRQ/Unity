@@ -795,13 +795,17 @@ MonoBehaviour:
   crouchTransitionSpeed: 15
   acceleration: 60
   deceleration: 80
-  airAcceleration: 5
-  airWishSpeed: 3.5
-  maxAirSpeed: 16
+  airAcceleration: 24
+  fastAirAcceleration: 15
+  airWishSpeed: 6
+  airControlThreshold: 11.4
+  maxAirSpeed: 20
   slideDeceleration: 2.5
   minimumSlideSpeed: 7
-  airDragPerFailedJump: 1.5
+  airDragPerFailedJump: 0.18
   maxFailedAirJumps: 5
+  jumpPenaltyPerFailure: 0
+  showMovementDebug: 1
 --- !u!54 &1054960058
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -895,7 +899,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 31321ba15b8f8eb4c954353edc038b1d, type: 2}
+  - {fileID: -4973734387028869240, guid: 1dbf28c1bb322474d981b2dc555e28b0, type: 3}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
