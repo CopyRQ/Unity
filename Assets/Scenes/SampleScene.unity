@@ -668,7 +668,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 058db86f978590e4682ac469cba6ccfc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
-  moveSpeed: 8
+  moveSpeed: 6
   mouseSens: 0.1
   playerCam: {fileID: 330585546}
   groundLayer:
@@ -676,6 +676,7 @@ MonoBehaviour:
     m_Bits: 64
   groundCheckDistance: 1.1
   jumpSpeed: 6
+  sprintSpeed: 9
 --- !u!54 &1054960058
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -811,7 +812,7 @@ Transform:
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: -0}
-  m_LocalScale: {x: 4, y: 1, z: 4}
+  m_LocalScale: {x: 6, y: 1, z: 6}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 0}
