@@ -47,6 +47,7 @@ public class PlayerMovement : MonoBehaviour
     private int failedAirJumps = 0;
     private float activeJumpDrag = 0f;
     private bool jumpBuffered;
+    [SerializeField] private bool showMovementDebug = true;
 
     void Start()
     {
@@ -302,5 +303,53 @@ public class PlayerMovement : MonoBehaviour
         jumpRequested = false;
 
         rb.linearVelocity = movement;        
+    }
+        void OnGUI()
+    {
+        if (!showMovementDebug)
+        {
+            return;
+        }
+        Vector3 horizontalVelocity = rb.linearVelocity;
+        horizontalVelocity.y = 0f;
+
+        float horizontalSpeed = horizontalVelocity.magnitude;
+        string movementState = "Walking";
+
+        if (!isGrounded)
+        {
+            movementState = "Airborne";
+        }
+        else if (isSliding)
+        {
+            movementState = "Sliding";
+        }
+        else if (crouchProgress > 0.01f)
+        {
+            movementState = "Crouching";
+        }
+        else if (isSprinting)
+        {
+            movementState = "Sprinting";
+        }
+        else if (horizontalSpeed < 0.05f)
+        {
+            movementState = "Idle";
+        }
+        GUI.Box(new Rect(10, 10, 260, 210), "Movement Debug");
+
+        GUI.Label(new Rect(20, 40, 240, 25), $"Speed: {horizontalSpeed:F2} m/s");
+
+        GUI.Label(new Rect(20, 65, 240, 25), $"State: {movementState}");
+
+        GUI.Label(new Rect(20, 90, 240, 25), $"Vertical Velocity: {rb.linearVelocity.y:F2}");
+
+        GUI.Label(new Rect(20, 115, 240, 25), $"Failed Jumps: {failedAirJumps}");
+
+        GUI.Label(new Rect(20, 140, 240, 25), $"Active Air Drag: {activeJumpDrag:F2}");
+
+        GUI.Label(new Rect(20, 165, 240, 25), $"Grounded: {isGrounded}");
+
+        GUI.Label(new Rect(20, 190, 240, 25), $"Sliding: {isSliding}");
     }
 }
