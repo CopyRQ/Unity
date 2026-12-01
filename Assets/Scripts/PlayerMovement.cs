@@ -29,17 +29,19 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float acceleration = 60f;
     [SerializeField] private float deceleration = 80f;
     [SerializeField] private float airAcceleration = 5f;
-    [SerializeField] private float slideDuration = 0.8f;
-    [SerializeField] private float slideDeceleration = 6f;
+    [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
-    private float slideTimeRemaining = 0f;
+
+    private bool isSliding;
     private bool slideRequested;
+    private bool wasGrounded;
 
     void Start()
     {
         rb = GetComponent<Rigidbody>();
         input = GetComponent<PlayerInput>();
         playerCollider = GetComponent<CapsuleCollider>();
+        playerCam.GetComponent<Camera>().nearClipPlane = 0.03f;
 
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
@@ -122,7 +124,7 @@ public class PlayerMovement : MonoBehaviour
         float centerY = Mathf.Lerp(0f, -0.4f, crouchProgress);
         playerCollider.center = new Vector3(0f, centerY, 0f);
 
-        float cameraY = Mathf.Lerp(0.85f, 0.05f, crouchProgress);
+        float cameraY = Mathf.Lerp(0.75f, -0.05f, crouchProgress);
         playerCam.localPosition = new Vector3(0f, cameraY, 0f);
 
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
@@ -148,26 +150,31 @@ public class PlayerMovement : MonoBehaviour
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
 
-        if (slideRequested && isGrounded && isSprinting && isCrouching && currentVelocity.magnitude >= minimumSlideSpeed)
+        bool justLanded = isGrounded && !wasGrounded;
+
+        if (isGrounded && isCrouching && currentVelocity.magnitude >= minimumSlideSpeed)
         {
-            slideTimeRemaining = slideDuration;
+            if (slideRequested || justLanded)
+            {
+                isSliding = true;
+            }
         }
 
         slideRequested = false;
 
-        if (!isGrounded || !isCrouching)
+        if (!isCrouching || (isGrounded && currentVelocity.magnitude <= crouchSpeed))
         {
-            slideTimeRemaining = 0f;
+            isSliding = false;
         }
+
+        wasGrounded = isGrounded;
 
         float changeSpeed = acceleration;
 
-        if (slideTimeRemaining > 0f)
+        if (isSliding && isGrounded)
         {
             movement = Vector3.zero;
             changeSpeed = slideDeceleration;
-
-            slideTimeRemaining = Mathf.Max(0f, slideTimeRemaining - Time.fixedDeltaTime);
         }
         else if (isGrounded)
         {
