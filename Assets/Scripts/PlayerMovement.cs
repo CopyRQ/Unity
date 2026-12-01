@@ -35,14 +35,12 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float maxAirSpeed = 20f;
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
-
     private bool isSliding;
     private bool slideRequested;
     private bool wasGrounded;
     [SerializeField] private float airDragPerFailedJump = 1.5f;
     [SerializeField] private int maxFailedAirJumps = 5;
     [SerializeField] private float jumpPenaltyPerFailure = 0.04f;
-
     private int failedAirJumps = 0;
     private float activeJumpDrag = 0f;
     [SerializeField] private float jumpBufferTime = 0.12f;
@@ -59,6 +57,16 @@ public class PlayerMovement : MonoBehaviour
     private bool dashRequested;
     private float dashTimeRemaining;
     private Vector3 dashDirection;
+    [SerializeField] private float dashJumpWindowStart = 0.3f;
+    [SerializeField] private float dashJumpWindowEnd = 0.55f;
+    [SerializeField] private float dashJumpSpeed = 20.65f;
+    [SerializeField] private float dashJumpHeightSpeed = 5f;
+    [SerializeField] private float dashJumpStaminaCost = 1f;
+    private bool dashJumpAttempted;
+    private string dashJumpResult = "None";
+    [SerializeField] private float dashJumpAirControlMultiplier = 1.3f;
+    [SerializeField] private float dashJumpAirControlDuration = 0.25f;
+    private float dashJumpControlRemaining;
 
     void Start()
     {
@@ -126,6 +134,11 @@ public class PlayerMovement : MonoBehaviour
 
         float control = Mathf.Lerp(airAcceleration, fastAirAcceleration, speedFactor);
 
+        if (dashJumpControlRemaining > 0f)
+        {
+            control = control * dashJumpAirControlMultiplier;
+        }
+
         Vector3 wishDirection = direction.normalized;
 
         float speedInDirection = Vector3.Dot(velocity, wishDirection);
@@ -154,6 +167,15 @@ public class PlayerMovement : MonoBehaviour
         return true;
     }
 
+    private bool IsDashJumpWindowOpen()
+    {
+        float dashElapsed = dashDuration - dashTimeRemaining;
+
+        return dashTimeRemaining > 0f
+            && dashElapsed >= dashJumpWindowStart
+            && dashElapsed <= dashJumpWindowEnd;
+    }
+
     void FixedUpdate()
     {
         stamina = Mathf.MoveTowards(stamina, maxStamina, Time.fixedDeltaTime / staminaRechargeTime);
@@ -166,6 +188,7 @@ public class PlayerMovement : MonoBehaviour
         {
             airJumpUsed = false;
             activeJumpDrag = 0f;
+            dashJumpControlRemaining = 0f;
         }
 
         float targetCrouch = 0f;
@@ -242,6 +265,9 @@ public class PlayerMovement : MonoBehaviour
             dashTimeRemaining = dashDuration;
 
             jumpBufferRemaining = 0f;
+
+            dashJumpAttempted = false;
+            dashJumpResult = "None";
         }
 
         dashRequested = false;
@@ -254,6 +280,32 @@ public class PlayerMovement : MonoBehaviour
         }
 
         bool isDashing = dashTimeRemaining > 0f;
+        bool shouldDashJump = false;
+
+        if (isDashing && jumpRequested && !dashJumpAttempted)
+        {
+            dashJumpAttempted = true;
+
+            float dashElapsed = dashDuration - dashTimeRemaining;
+
+            if (dashElapsed < dashJumpWindowStart)
+            {
+                dashJumpResult = "Too early";
+            }
+            else if (dashElapsed > dashJumpWindowEnd)
+            {
+                dashJumpResult = "Too late";
+            }
+            else if (!TrySpendStamina(dashJumpStaminaCost))
+            {
+                dashJumpResult = "Not enough stamina";
+            }
+            else
+            {
+                shouldDashJump = true;
+                dashJumpResult = "Success";
+            }
+        }
 
         jumpBufferRemaining = Mathf.Max(0f, jumpBufferRemaining - Time.fixedDeltaTime);
 
@@ -304,7 +356,11 @@ public class PlayerMovement : MonoBehaviour
 
         float changeSpeed = acceleration;
 
-        if (isDashing)
+        if (shouldDashJump)
+        {
+            movement = dashDirection * dashJumpSpeed;
+        }
+        else if (isDashing)
         {
             movement = dashDirection * dashSpeed;
         }
@@ -343,7 +399,18 @@ public class PlayerMovement : MonoBehaviour
 
         movement.y = rb.linearVelocity.y;
 
-        if (shouldJump)
+        if (shouldDashJump)
+        {
+            movement.y = dashJumpHeightSpeed;
+            dashJumpControlRemaining = dashJumpAirControlDuration;
+
+            dashTimeRemaining = 0f;
+            jumpBufferRemaining = 0f;
+
+            activeJumpDrag = failedAirJumps * airDragPerFailedJump;
+            failedAirJumps = 0;
+        }
+        else if (shouldJump)
         {
             float jumpStrength = Mathf.Max(0.8f, 1f - failedAirJumps * jumpPenaltyPerFailure);
 
@@ -368,6 +435,12 @@ public class PlayerMovement : MonoBehaviour
         {
             dashTimeRemaining = Mathf.Max(0f, dashTimeRemaining - Time.fixedDeltaTime);
         }    
+
+        if (!isGrounded && !shouldDashJump)
+        {
+            dashJumpControlRemaining = Mathf.Max(
+                0f, dashJumpControlRemaining - Time.fixedDeltaTime);
+        }
     }
         void OnGUI()
     {
@@ -405,7 +478,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 285), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 390), "Movement Debug");
 
         GUI.Label(new Rect(20, 40, 240, 25), $"Speed: {horizontalSpeed:F2} m/s");
 
@@ -424,7 +497,27 @@ public class PlayerMovement : MonoBehaviour
         GUI.Label(new Rect(20, 215, 240, 25), $"Stamina: {stamina:F2} / {maxStamina}");
 
         GUI.Label(new Rect(20, 240, 240, 25), $"Air Jump Available: {!airJumpUsed && stamina >= 1f}");
-        
+
         GUI.Label(new Rect(20, 265, 240, 25), $"Dash Remaining: {dashTimeRemaining:F2}s");
+
+        GUI.Label(new Rect(20, 290, 240, 25), $"Dash Jump: {dashJumpResult}");
+
+        GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
+        Color previousColor = GUI.color;
+
+        if (IsDashJumpWindowOpen()
+            && !dashJumpAttempted
+            && stamina >= dashJumpStaminaCost)
+        {
+            GUI.color = Color.cyan;
+
+            GUI.Box(new Rect(20, 345, 240, 30), "JUMP NOW");
+        }
+        else
+        {
+            GUI.Box(new Rect(20, 345, 240, 30), "Dash jump unavailable");
+        }
+
+        GUI.color = previousColor;
     }
 }
