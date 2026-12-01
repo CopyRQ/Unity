@@ -87,7 +87,7 @@ public class PlayerMovement : MonoBehaviour
         }
         else if (crouchProgress > 0f && !CanStandUp())
         {
-            targetCrouch = crouchProgress;
+            targetCrouch = 1f;
         }
 
         float previousCrouchProgress = crouchProgress;
