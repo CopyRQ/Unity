@@ -668,9 +668,14 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 058db86f978590e4682ac469cba6ccfc, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
-  moveSpeed: 5
+  moveSpeed: 8
   mouseSens: 0.1
   playerCam: {fileID: 330585546}
+  groundLayer:
+    serializedVersion: 2
+    m_Bits: 64
+  groundCheckDistance: 1.1
+  jumpSpeed: 6
 --- !u!54 &1054960058
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -679,7 +684,7 @@ Rigidbody:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1054960051}
   serializedVersion: 5
-  m_Mass: 1
+  m_Mass: 20
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_CenterOfMass: {x: 0, y: 0, z: 0}
@@ -710,8 +715,8 @@ GameObject:
   - component: {fileID: 1752556519}
   - component: {fileID: 1752556518}
   - component: {fileID: 1752556517}
-  m_Layer: 0
-  m_Name: Plane
+  m_Layer: 6
+  m_Name: Ground
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
