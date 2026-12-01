@@ -53,6 +53,12 @@ public class PlayerMovement : MonoBehaviour
     private float stamina;
     [SerializeField] private float airJumpSpeed = 5f;
     private bool airJumpUsed;
+    [SerializeField] private float dashSpeed = 14.7f;
+    [SerializeField] private float dashDuration = 0.68f;
+    [SerializeField] private float dashStaminaCost = 1f;
+    private bool dashRequested;
+    private float dashTimeRemaining;
+    private Vector3 dashDirection;
 
     void Start()
     {
@@ -72,12 +78,16 @@ public class PlayerMovement : MonoBehaviour
         moveInput = input.actions["Move"].ReadValue<Vector2>();
         lookInput = input.actions["Look"].ReadValue<Vector2>();
 
-        isSprinting = input.actions["Sprint"].IsPressed();
         isCrouching = input.actions["Crouch"].IsPressed();
 
         if (input.actions["Crouch"].WasPressedThisFrame())
         {
             slideRequested = true;
+        }
+
+        if (input.actions["Dash"].WasPressedThisFrame())
+        {
+            dashRequested = true;
         }
 
         if (input.actions["Jump"].WasPressedThisFrame())
@@ -192,10 +202,18 @@ public class PlayerMovement : MonoBehaviour
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
         playerModel.localScale = new Vector3(1f, modelScaleY, 1f);
         playerModel.localPosition = new Vector3(0f, centerY, 0f);
+        isSprinting = isGrounded
+            && !isCrouching
+            && crouchProgress <= 0.01f
+            && moveInput != Vector2.zero;
 
-        rb.MoveRotation(Quaternion.Euler(0f, playerRotation, 0f));
+        Quaternion yawRotation = Quaternion.Euler(0f, playerRotation, 0f);
 
-        Vector3 movement = transform.right * moveInput.x + transform.forward * moveInput.y;
+        rb.MoveRotation(yawRotation);
+
+        Vector3 inputDirection = yawRotation * new Vector3(moveInput.x, 0f, moveInput.y);
+
+        Vector3 movement = inputDirection;
 
         if (isCrouching || crouchProgress > 0.01f)
         {
@@ -212,13 +230,38 @@ public class PlayerMovement : MonoBehaviour
         Vector3 currentVelocity = rb.linearVelocity;
         currentVelocity.y = 0f;
 
+        if (dashRequested
+            && isGrounded
+            && !isCrouching
+            && dashTimeRemaining <= 0f
+            && inputDirection != Vector3.zero
+            && TrySpendStamina(dashStaminaCost))
+        {
+            dashDirection = inputDirection.normalized;
+
+            dashTimeRemaining = dashDuration;
+
+            jumpBufferRemaining = 0f;
+        }
+
+        dashRequested = false;
+
+        if (dashTimeRemaining > 0f && isGrounded && isCrouching)
+        {
+            dashTimeRemaining = 0f;
+
+            slideRequested = true;
+        }
+
+        bool isDashing = dashTimeRemaining > 0f;
+
         jumpBufferRemaining = Mathf.Max(0f, jumpBufferRemaining - Time.fixedDeltaTime);
 
-        bool shouldJump = isGrounded && (jumpRequested || jumpBufferRemaining > 0f);
+        bool shouldJump = !isDashing && isGrounded && (jumpRequested || jumpBufferRemaining > 0f);
 
         bool shouldAirJump = false;
 
-        if (jumpRequested && !isGrounded)
+        if (jumpRequested && !isGrounded && !isDashing)
         {
             if (!airJumpUsed && TrySpendStamina(1f))
             {
@@ -261,7 +304,11 @@ public class PlayerMovement : MonoBehaviour
 
         float changeSpeed = acceleration;
 
-        if (shouldJump)
+        if (isDashing)
+        {
+            movement = dashDirection * dashSpeed;
+        }
+        else if (shouldJump)
         {
             movement = currentVelocity;
         }
@@ -279,19 +326,17 @@ public class PlayerMovement : MonoBehaviour
         }
         else
         {
-            Vector3 airDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
-
-            movement = AirMove(currentVelocity, airDirection);
+            movement = AirMove(currentVelocity, inputDirection);
         }
 
 
 
-        if (isGrounded)
+        if (isGrounded && !isDashing)
         {
             movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
         }
 
-        if (!isGrounded)
+        if (!isGrounded && !isDashing)
         {
             movement = movement * Mathf.Exp(-activeJumpDrag * Time.fixedDeltaTime);
         }
@@ -317,7 +362,12 @@ public class PlayerMovement : MonoBehaviour
         }
         jumpRequested = false;
 
-        rb.linearVelocity = movement;        
+        rb.linearVelocity = movement;
+
+        if (isDashing)
+        {
+            dashTimeRemaining = Mathf.Max(0f, dashTimeRemaining - Time.fixedDeltaTime);
+        }    
     }
         void OnGUI()
     {
@@ -331,7 +381,11 @@ public class PlayerMovement : MonoBehaviour
         float horizontalSpeed = horizontalVelocity.magnitude;
         string movementState = "Walking";
 
-        if (!isGrounded)
+        if (dashTimeRemaining > 0f)
+        {
+            movementState = "Dashing";
+        }
+        else if (!isGrounded)
         {
             movementState = "Airborne";
         }
@@ -370,5 +424,7 @@ public class PlayerMovement : MonoBehaviour
         GUI.Label(new Rect(20, 215, 240, 25), $"Stamina: {stamina:F2} / {maxStamina}");
 
         GUI.Label(new Rect(20, 240, 240, 25), $"Air Jump Available: {!airJumpUsed && stamina >= 1f}");
+        
+        GUI.Label(new Rect(20, 265, 240, 25), $"Dash Remaining: {dashTimeRemaining:F2}s");
     }
 }
