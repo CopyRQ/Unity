@@ -1,4 +1,3 @@
-using System.Numerics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -247,31 +246,6 @@ public class PlayerMovement : MonoBehaviour
             Vector3 airDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
 
             movement = AirMove(currentVelocity, airDirection);
-            if (Mathf.Abs(moveInput.x) > 0.01f && Mathf.Abs(moveInput.y) < 0.01f)
-            {
-                wishDirection = (wishDirection + transform.forward * airStrafeForwardInfluence).normalized;
-            }
-            
-            float wishSpeed = Mathf.Min(movement.magnitude, airWishSpeed);
-
-            if (moveInput.y > 0.01f && Mathf.Abs(moveInput.x) < 0.01f)
-            {
-                wishSpeed = movement.magnitude;
-            }
-
-            float speedInDirection = Vector3.Dot(currentVelocity, wishDirection);
-            float speedToAdd = wishSpeed - speedInDirection;
-
-            movement = currentVelocity;
-
-            if (moveInput != Vector2.zero && speedToAdd > 0f)
-            {
-                float addedSpeed = Mathf.Min(speedToAdd, airAcceleration * Time.fixedDeltaTime);
-
-                movement = movement + wishDirection * addedSpeed;
-
-                movement = Vector3.ClampMagnitude(movement, Mathf.Max(maxAirSpeed, currentVelocity.magnitude));
-            }
         }
 
 
