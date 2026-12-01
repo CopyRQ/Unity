@@ -17,6 +17,7 @@ public class PlayerMovement : MonoBehaviour
     // Update is called once per frame
     void Update()
     {
-        moveInput = ReadValue<Vector2>();
+        moveInput = input.actions["Move"].ReadValue<Vector2>();
+        Debug.Log(moveInput);
     }
 }
