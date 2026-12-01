@@ -18,6 +18,13 @@ public class PlayerMovement : MonoBehaviour
     void Update()
     {
         moveInput = input.actions["Move"].ReadValue<Vector2>();
-        Debug.Log(moveInput);
+    }
+
+    void FixedUpdate()
+    {
+        Vector3 movement = new Vector3(moveInput.x,0,moveInput.y);
+        movement = movement * moveSpeed;
+        movement.y = rb.linearVelocity.y;
+        rb.linearVelocity = movement;
     }
 }
