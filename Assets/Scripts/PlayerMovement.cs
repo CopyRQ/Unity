@@ -1,13 +1,16 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class PlayerMovement : MonoBehaviour
 {
-    [SerializeField] private int moveSpeed = 5;
+    [SerializeField] private float moveSpeed = 5;
     private Rigidbody rb;
+    private PlayerInput input;
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
         rb = GetComponent<Rigidbody>();
+        input = GetComponent<PlayerInput>();
     }
 
     // Update is called once per frame
