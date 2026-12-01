@@ -1,3 +1,4 @@
+using System.Numerics;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -28,10 +29,11 @@ public class PlayerMovement : MonoBehaviour
     private float crouchProgress = 0f;
     [SerializeField] private float acceleration = 60f;
     [SerializeField] private float deceleration = 80f;
-    [SerializeField] private float airAcceleration = 5f;
-    [SerializeField] private float airWishSpeed = 3.5f;
-    [SerializeField] private float maxAirSpeed = 16f;
-    [SerializeField] private float airStrafeForwardInfluence = 0.15f;
+    [SerializeField] private float airAcceleration = 24f;
+    [SerializeField] private float fastAirAcceleration = 15f;
+    [SerializeField] private float airWishSpeed = 6f;
+    [SerializeField] private float airControlThreshold = 11.4f;
+    [SerializeField] private float maxAirSpeed = 20f;
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
 
@@ -98,6 +100,29 @@ public class PlayerMovement : MonoBehaviour
         bool blocked = Physics.CheckCapsule(bottom, top, playerCollider.radius, groundLayer, QueryTriggerInteraction.Ignore);
 
         return !blocked;
+    }
+    private Vector3 AirMove(Vector3 velocity, Vector3 direction)
+    {
+        float speed = velocity.magnitude;
+
+        float speedFactor = Mathf.Clamp01(speed / airControlThreshold);
+
+        float control = Mathf.Lerp(airAcceleration, fastAirAcceleration, speedFactor);
+
+        Vector3 wishDirection = direction.normalized;
+
+        float speedInDirection = Vector3.Dot(velocity, wishDirection);
+
+        float speedToAdd = airWishSpeed - speedInDirection;
+
+        if (direction != Vector3.zero && speedToAdd > 0f)
+        {
+            float addedSpeed = Mathf.Min(speedToAdd, control * Time.fixedDeltaTime);
+
+            velocity = velocity + wishDirection * addedSpeed;
+        }
+
+        return Vector3.ClampMagnitude(velocity, Mathf.Max(maxAirSpeed, speed));
     }
 
     void FixedUpdate()
@@ -218,9 +243,9 @@ public class PlayerMovement : MonoBehaviour
         }
         else
         {
-            changeSpeed = airAcceleration;
+            Vector3 airDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-            Vector3 wishDirection = movement.normalized;
+            movement = AirMove(currentVelocity, airDirection);
             if (Mathf.Abs(moveInput.x) > 0.01f && Mathf.Abs(moveInput.y) < 0.01f)
             {
                 wishDirection = (wishDirection + transform.forward * airStrafeForwardInfluence).normalized;
@@ -250,7 +275,10 @@ public class PlayerMovement : MonoBehaviour
 
 
 
-        movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
+        if (isGrounded)
+        {
+            movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
+        }
 
         if (!isGrounded)
         {
