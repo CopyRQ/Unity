@@ -17,6 +17,8 @@ public class PlayerMovement : MonoBehaviour
     private bool isGrounded;
     [SerializeField] private float jumpSpeed = 5f;
     private bool jumpRequested;
+    [SerializeField] private float sprintSpeed = 9f;
+    private bool isSprinting;
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     void Start()
     {
@@ -32,6 +34,7 @@ public class PlayerMovement : MonoBehaviour
     {
         moveInput = input.actions["Move"].ReadValue<Vector2>();
         lookInput = input.actions["Look"].ReadValue<Vector2>();
+        isSprinting = input.actions["Sprint"].IsPressed();
         if (input.actions["Jump"].WasPressedThisFrame())
         {
             jumpRequested = true;
@@ -52,7 +55,14 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 movement = transform.right * moveInput.x + transform.forward * moveInput.y;
 
-        movement = movement * moveSpeed;
+        if (isSprinting)
+        {
+            movement = movement * sprintSpeed;
+        }
+        else
+        {
+            movement = movement * moveSpeed;
+        }
         movement.y = rb.linearVelocity.y;
 
         if (jumpRequested && isGrounded)
