@@ -41,10 +41,10 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float groundAcceleration = 10f;
     [SerializeField] private float groundFriction = 4f;
     [SerializeField] private float stopSpeed = 2.54f;
-    [SerializeField] private float airAcceleration = 24f;
-    [SerializeField] private float fastAirAcceleration = 15f;
-    [SerializeField] private float airWishSpeed = 6f;
-    [SerializeField] private float airControlThreshold = 11.4f;
+    [SerializeField] private float airAcceleration = 10f;
+    [SerializeField] private float slowAirControlSpeed = 2.032f;
+    [SerializeField] private float fastAirControlSpeed = 1.27f;
+    [SerializeField] private float airControlThreshold = 11.43f;
     [SerializeField] private float airControlMultiplier = 1.44f;
     [SerializeField] private float airAccelerationMultiplier = 1.1f;
     [SerializeField] private float slideDeceleration = 3f;
@@ -268,51 +268,54 @@ public class PlayerMovement : MonoBehaviour
             return velocity;
         }
     private Vector3 AirMove(Vector3 velocity, Vector3 direction)
+    {
+        if (direction == Vector3.zero)
         {
-            if (direction == Vector3.zero)
-            {
-                return velocity;
-            }
-
-            float speed = velocity.magnitude;
-
-            float speedFactor = Mathf.Clamp01(
-                speed / airControlThreshold);
-
-            float control = Mathf.Lerp(
-                airAcceleration,
-                fastAirAcceleration,
-                speedFactor
-            ) * airAccelerationMultiplier;
-
-            if (dashJumpControlRemaining > 0f)
-            {
-                control *= dashJumpAirControlMultiplier;
-            }
-
-            Vector3 wishDirection = direction.normalized;
-
-            float adjustedWishSpeed =
-                airWishSpeed * airControlMultiplier;
-
-            float speedInDirection =
-                Vector3.Dot(velocity, wishDirection);
-
-            float speedToAdd =
-                adjustedWishSpeed - speedInDirection;
-
-            if (speedToAdd > 0f)
-            {
-                float addedSpeed = Mathf.Min(
-                    speedToAdd,
-                    control * Time.fixedDeltaTime
-                );
-
-                velocity += wishDirection * addedSpeed;
-            }
-
             return velocity;
         }
+
+        float speed = velocity.magnitude;
+
+        float controlSpeed = slowAirControlSpeed;
+
+        if (speed >= airControlThreshold)
+        {
+            controlSpeed = fastAirControlSpeed;
+        }
+
+        controlSpeed *= airControlMultiplier;
+
+        if (dashJumpControlRemaining > 0f)
+        {
+            controlSpeed *= dashJumpAirControlMultiplier;
+        }
+
+        Vector3 wishDirection = direction.normalized;
+
+        float wishSpeed = moveSpeed * Mathf.Clamp01(direction.magnitude);
+
+        float directionalLimit = Mathf.Min(wishSpeed, controlSpeed);
+
+        float speedInDirection = Vector3.Dot(
+            velocity, wishDirection);
+
+        float speedToAdd = directionalLimit - speedInDirection;
+
+        if (speedToAdd <= 0f)
+        {
+            return velocity;
+        }
+
+        float addedSpeed = Mathf.Min(
+            speedToAdd,
+            airAcceleration * airAccelerationMultiplier
+                * wishSpeed * Time.fixedDeltaTime
+        );
+
+        velocity += wishDirection * addedSpeed;
+
+        return velocity;
+    }
 
     private bool TrySpendStamina(float amount)
         {
@@ -335,18 +338,24 @@ public class PlayerMovement : MonoBehaviour
                 && dashElapsed <= dashJumpWindowEnd;
         }
 
-    private Vector3 CalculateAirDashVelocity(Vector3 velocity, Vector3 direction)
-        {
-            Vector3 normalizedDirection = direction.normalized;
+    private Vector3 CalculateAirDashVelocity(
+        Vector3 velocity, Vector3 direction)
+    {
+        Vector3 normalizedDirection = direction.normalized;
 
-            float speedInDirection = Vector3.Dot(velocity, normalizedDirection);
+        float speedInDirection = Vector3.Dot(
+            velocity, normalizedDirection);
 
-            float speedAvailable = airDashDirectionalCap - speedInDirection;
+        float targetDirectionalSpeed = Mathf.Min(
+            speedInDirection + airDashSpeed,
+            airDashDirectionalCap
+        );
 
-            float addedSpeed = Mathf.Clamp(speedAvailable, 0f, airDashSpeed);
+        float velocityChange =
+            targetDirectionalSpeed - speedInDirection;
 
-            return velocity + normalizedDirection * addedSpeed;
-        }
+        return velocity + normalizedDirection * velocityChange;
+    }
 
     private void CheckGround()
         {
@@ -665,6 +674,7 @@ public class PlayerMovement : MonoBehaviour
                 slideFromGroundDash = dashCancelledIntoSlide;
 
                 slideHopAllowed = slideStored && !slideFromGroundDash;
+                slideStored = false;
 
                 if (dashCancelledIntoSlide)
                 {
@@ -736,6 +746,7 @@ public class PlayerMovement : MonoBehaviour
                 }
 
                 slideHopUsed = true;
+                slideStored = true;
             }
         }
         else if (isSliding && isGrounded)
@@ -851,6 +862,23 @@ public class PlayerMovement : MonoBehaviour
         horizontalVelocity.y = 0f;
 
         float horizontalSpeed = horizontalVelocity.magnitude;
+
+        Quaternion yaw = Quaternion.Euler(
+            0f, playerRotation, 0f);
+
+        Vector3 wishDirection = yaw * new Vector3(
+            moveInput.x, 0f, moveInput.y);
+
+        float directionalSpeed = Vector3.Dot(
+            horizontalVelocity,
+            wishDirection.normalized
+        );
+
+        float strafeAngle = Vector3.Angle(
+            horizontalVelocity,
+            wishDirection
+        );
+
         string movementState = "Walking";
 
         if (dashTimeRemaining > 0f)
@@ -881,39 +909,44 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 625), "Movement Debug");
-
-        GUI.Label(new Rect(20, 40, 240, 25),
-        $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s");
-
-        GUI.Label(new Rect(20, 65, 240, 25), $"State: {movementState}");
-
-        GUI.Label(new Rect(20, 90, 240, 25), $"Vertical Velocity: {rb.linearVelocity.y:F2}");
-
-        GUI.Label(new Rect(20, 115, 240, 25), $"Failed Jumps: {failedAirJumps}");
-
-        GUI.Label(new Rect(20, 140, 240, 25), $"Active Air Drag: {activeJumpDrag:F2}");
-
-        GUI.Label(new Rect(20, 165, 240, 25), $"Grounded: {isGrounded}");
-
-        GUI.Label(new Rect(20, 190, 240, 25), $"Sliding: {isSliding}");
-
-        GUI.Label(new Rect(20, 215, 240, 25), $"Stamina: {stamina:F2} / {maxStamina}");
-
-        GUI.Label(new Rect(20, 240, 240, 25), $"Air Jump Available: {!airJumpUsed && stamina >= 1f}");
-
-        GUI.Label(new Rect(20, 265, 240, 25), $"Dash Remaining: {dashTimeRemaining:F2}s");
-
-        GUI.Label(new Rect(20, 290, 240, 25), $"Dash Jump: {dashJumpResult}");
-
-        GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
+        GUI.Box(new Rect(10, 10, 320, 740), "Movement Debug");
+        GUI.Label(new Rect(20, 40, 240, 25), 
+            $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s");
+        GUI.Label(new Rect(20, 65, 240, 25), 
+            $"State: {movementState}");
+        GUI.Label(new Rect(20, 90, 240, 25), 
+            $"Vertical Velocity: {rb.linearVelocity.y:F2}");
+        GUI.Label(new Rect(20, 115, 240, 25), 
+            $"Failed Jumps: {failedAirJumps}");
+        GUI.Label(new Rect(20, 140, 240, 25), 
+            $"Active Air Drag: {activeJumpDrag:F2}");
+        GUI.Label(new Rect(20, 165, 240, 25), 
+            $"Grounded: {isGrounded}");
+        GUI.Label(new Rect(20, 190, 240, 25), 
+            $"Sliding: {isSliding}");
+        GUI.Label(new Rect(20, 215, 240, 25), 
+            $"Stamina: {stamina:F2} / {maxStamina}");
+        GUI.Label(new Rect(20, 240, 240, 25), 
+            $"Air Jump Available: {!airJumpUsed && stamina >= 1f}");
+        GUI.Label(new Rect(20, 265, 240, 25), 
+            $"Dash Remaining: {dashTimeRemaining:F2}s");
+        GUI.Label(new Rect(20, 290, 240, 25), 
+            $"Dash Jump: {dashJumpResult}");
+        GUI.Label(new Rect(20, 315, 240, 25), 
+            $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 640, 300, 25),
+            $"Directional Speed: {directionalSpeed:F2} m/s");
+        GUI.Label(new Rect(20, 665, 300, 25),
+            $"Strafe Angle: {strafeAngle:F1} degrees");
+        GUI.Label(new Rect(20, 690, 300, 25),
+            $"Air Control: {(horizontalSpeed >= airControlThreshold ? "Fast" : "Slow")}");
+        GUI.Label(new Rect(20, 715, 300, 25),
+            $"Total Air Drag: {baseAirDrag + activeJumpDrag:F2}");
         GUI.Label(new Rect(20, 565, 240, 25),
             $"Crouch Stored: {crouchStored}");
-
         GUI.Label(new Rect(20, 590, 240, 25),
             $"Slide Stored: {slideStored}");
-
         GUI.Label(new Rect(20, 615, 240, 25),
             $"Slide Hop Allowed: {slideHopAllowed}");
         GUI.Label(new Rect(20, 540, 240, 25),
