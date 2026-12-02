@@ -10,6 +10,11 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float mouseSens = 0.1f;
     private Vector2 lookInput;
     [SerializeField] private Transform playerCam;
+    [SerializeField] private bool thirdPerson = true;
+    [SerializeField] private float thirdPersonDistance = 3.5f;
+    [SerializeField] private float shoulderOffset = 0.7f;
+    [SerializeField] private float cameraCollisionRadius = 0.15f;
+    [SerializeField] private LayerMask cameraCollisionMask;
     private float cameraRotation = 0f;
     private float playerRotation = 0f;
     [SerializeField] private LayerMask groundLayer;
@@ -21,6 +26,8 @@ public class PlayerMovement : MonoBehaviour
     private bool isGrounded;
     private bool nearGround;
     [SerializeField] private float jumpSpeed = 5f;
+    [SerializeField] private float baseGravity = 20.32f;
+    [SerializeField] private float gravityScale = 0.75f;
     private bool jumpRequested;
     [SerializeField] private float sprintSpeed = 10f;
     private bool isSprinting;
@@ -37,6 +44,8 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float airWishSpeed = 6f;
     [SerializeField] private float airControlThreshold = 11.4f;
     [SerializeField] private float maxAirSpeed = 20f;
+    [SerializeField] private float airControlMultiplier = 1.44f;
+    [SerializeField] private float airAccelerationMultiplier = 1.1f;
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
     private bool isSliding;
@@ -88,6 +97,7 @@ public class PlayerMovement : MonoBehaviour
     void Start()
     {
         rb = GetComponent<Rigidbody>();
+        rb.useGravity = false;
         input = GetComponent<PlayerInput>();
         playerCollider = GetComponent<CapsuleCollider>();
         playerCam.GetComponent<Camera>().nearClipPlane = 0.03f;
@@ -102,6 +112,10 @@ public class PlayerMovement : MonoBehaviour
     {
         moveInput = input.actions["Move"].ReadValue<Vector2>();
         lookInput = input.actions["Look"].ReadValue<Vector2>();
+        if (input.actions["ToggleCamera"].WasPressedThisFrame())
+        {
+            thirdPerson = !thirdPerson;
+        }
 
         isCrouching = input.actions["Crouch"].IsPressed();
 
@@ -118,8 +132,56 @@ public class PlayerMovement : MonoBehaviour
         cameraRotation = cameraRotation - lookInput.y * mouseSens;
         cameraRotation = Mathf.Clamp(cameraRotation, -90f, 90f);
 
-        playerCam.localRotation = Quaternion.Euler(cameraRotation, 0f, 0f);
         playerRotation = playerRotation + lookInput.x * mouseSens;
+    }
+
+    void LateUpdate()
+    {
+        float cameraHeight = Mathf.Lerp(
+            0.75f, -0.05f, crouchProgress);
+
+        Vector3 pivot = transform.position
+            + Vector3.up * cameraHeight;
+
+        Quaternion viewRotation = Quaternion.Euler(
+            cameraRotation, playerRotation, 0f);
+
+        if (!thirdPerson)
+        {
+            playerCam.SetPositionAndRotation(pivot, viewRotation);
+
+            playerModel.gameObject.SetActive(false);
+
+            return;
+        }
+
+        Vector3 cameraOffset = viewRotation * new Vector3(
+        shoulderOffset, 0f, -thirdPersonDistance);
+
+        float cameraDistance = cameraOffset.magnitude;
+
+        Vector3 cameraDirection = cameraOffset.normalized;
+
+        if (Physics.SphereCast(
+            pivot,
+            cameraCollisionRadius,
+            cameraDirection,
+            out RaycastHit cameraHit,
+            cameraDistance,
+            cameraCollisionMask,
+            QueryTriggerInteraction.Ignore))
+        {
+            cameraDistance = Mathf.Max(
+                0f, cameraHit.distance - 0.05f);
+        }
+
+        Vector3 finalCameraPosition = pivot
+            + cameraDirection * cameraDistance;
+
+        playerCam.SetPositionAndRotation(
+            finalCameraPosition, viewRotation);
+
+        playerModel.gameObject.SetActive(cameraDistance > 0.8f);
     }
 
     private bool CanStandUp()
@@ -144,7 +206,9 @@ public class PlayerMovement : MonoBehaviour
 
         float speedFactor = Mathf.Clamp01(speed / airControlThreshold);
 
-        float control = Mathf.Lerp(airAcceleration, fastAirAcceleration, speedFactor);
+        float control = Mathf.Lerp(
+            airAcceleration, fastAirAcceleration, speedFactor
+        ) * airAccelerationMultiplier;
 
         if (dashJumpControlRemaining > 0f)
         {
@@ -155,7 +219,9 @@ public class PlayerMovement : MonoBehaviour
 
         float speedInDirection = Vector3.Dot(velocity, wishDirection);
 
-        float speedToAdd = airWishSpeed - speedInDirection;
+        float adjustedWishSpeed = airWishSpeed * airControlMultiplier;
+
+        float speedToAdd = adjustedWishSpeed - speedInDirection;
 
         if (direction != Vector3.zero && speedToAdd > 0f)
         {
@@ -299,9 +365,6 @@ public class PlayerMovement : MonoBehaviour
 
         float centerY = Mathf.Lerp(0f, -0.4f, crouchProgress);
         playerCollider.center = new Vector3(0f, centerY, 0f);
-
-        float cameraY = Mathf.Lerp(0.75f, -0.05f, crouchProgress);
-        playerCam.localPosition = new Vector3(0f, cameraY, 0f);
 
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
         playerModel.localScale = new Vector3(1f, modelScaleY, 1f);
@@ -604,6 +667,10 @@ public class PlayerMovement : MonoBehaviour
         jumpRequested = false;
 
         rb.linearVelocity = movement;
+        rb.AddForce(
+            Vector3.down * baseGravity * gravityScale,
+            ForceMode.Acceleration
+        );
 
         if (isDashing)
         {

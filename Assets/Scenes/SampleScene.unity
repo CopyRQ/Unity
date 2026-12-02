@@ -764,6 +764,10 @@ MonoBehaviour:
       m_Calls: []
     m_ActionId: 9caa3d8a-6b2f-4e8e-8bad-6ede561bd9be
     m_ActionName: UI/TrackedDeviceOrientation
+  - m_PersistentCalls:
+      m_Calls: []
+    m_ActionId: ff19e07f-0cd5-48fd-aee2-55990b8c187b
+    m_ActionName: 'Player/ToggleCamera[/Keyboard/v]'
   m_NeverAutoSwitchControlSchemes: 0
   m_DefaultControlScheme: 
   m_DefaultActionMap: Player
@@ -784,11 +788,21 @@ MonoBehaviour:
   moveSpeed: 5
   mouseSens: 0.1
   playerCam: {fileID: 330585546}
+  thirdPerson: 1
+  thirdPersonDistance: 3.5
+  shoulderOffset: 0.7
+  cameraCollisionRadius: 0.15
+  cameraCollisionMask:
+    serializedVersion: 2
+    m_Bits: 64
   groundLayer:
     serializedVersion: 2
     m_Bits: 64
-  groundCheckDistance: 1.1
-  jumpSpeed: 5
+  groundProbeDistance: 0.1
+  maxGroundAngle: 55
+  jumpSpeed: 7.49
+  baseGravity: 20.32
+  gravityScale: 0.75
   sprintSpeed: 10
   crouchSpeed: 4
   playerModel: {fileID: 1991472898}
@@ -799,16 +813,22 @@ MonoBehaviour:
   fastAirAcceleration: 15
   airWishSpeed: 6
   airControlThreshold: 11.4
-  maxAirSpeed: 20
-  slideDeceleration: 2.5
+  maxAirSpeed: 26
+  airControlMultiplier: 1.44
+  airAccelerationMultiplier: 1.1
+  slideDeceleration: 3
   minimumSlideSpeed: 7
+  lateSlideDeceleration: 6
+  slopeSlideDeceleration: 0.2
+  minimumSlideHopTime: 0.5
+  earlySlideHopMultiplier: 0.65
   airDragPerFailedJump: 0.18
   maxFailedAirJumps: 5
   jumpPenaltyPerFailure: 0
   jumpBufferTime: 0.12
   showMovementDebug: 1
   maxStamina: 3
-  staminaRechargeTime: 3.5
+  staminaRechargeTime: 4.5
   airJumpSpeed: 5
   dashSpeed: 14.7
   dashDuration: 0.68
@@ -820,6 +840,9 @@ MonoBehaviour:
   dashJumpStaminaCost: 1
   dashJumpAirControlMultiplier: 1.3
   dashJumpAirControlDuration: 0.25
+  airDashSpeed: 17
+  airDashDuration: 0.47
+  airDashDirectionalCap: 17.8
 --- !u!54 &1054960058
 Rigidbody:
   m_ObjectHideFlags: 0
@@ -844,9 +867,9 @@ Rigidbody:
   m_ImplicitTensor: 1
   m_UseGravity: 1
   m_IsKinematic: 0
-  m_Interpolate: 0
+  m_Interpolate: 1
   m_Constraints: 80
-  m_CollisionDetection: 0
+  m_CollisionDetection: 2
 --- !u!1 &1752556516
 GameObject:
   m_ObjectHideFlags: 0
