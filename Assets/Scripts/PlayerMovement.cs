@@ -31,6 +31,8 @@ public class PlayerMovement : MonoBehaviour
     private bool jumpRequested;
     [SerializeField] private float sprintSpeed = 10f;
     private bool isSprinting;
+    [SerializeField] private float sprintDelay = 0.8f;
+    private float sprintTimer;
     [SerializeField] private float crouchSpeed = 4f;
     private bool isCrouching;
     private CapsuleCollider playerCollider;
@@ -43,13 +45,14 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float fastAirAcceleration = 15f;
     [SerializeField] private float airWishSpeed = 6f;
     [SerializeField] private float airControlThreshold = 11.4f;
-    [SerializeField] private float maxAirSpeed = 20f;
     [SerializeField] private float airControlMultiplier = 1.44f;
     [SerializeField] private float airAccelerationMultiplier = 1.1f;
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
     private bool isSliding;
     private bool wasGrounded;
+    [SerializeField] private float landingMomentumGrace = 0.06f;
+    private float landingMomentumRemaining;
     [SerializeField] private float lateSlideDeceleration = 6f;
     [SerializeField] private float slopeSlideDeceleration = 0.2f;
     private float slideGraceRemaining;
@@ -93,11 +96,19 @@ public class PlayerMovement : MonoBehaviour
 
     private bool airDashUsed;
     private float airDashTimeRemaining;
+    [SerializeField] private float downDashSpeed = 18f;
+    [SerializeField] private float downDashWindow = 0.44f;
+    [SerializeField] private float downDashStaminaCost = 0.5f;
+
+    private bool crouchPressed;
+    private bool downDashUsed;
+    private float downDashTapRemaining;
 
     void Start()
     {
         rb = GetComponent<Rigidbody>();
         rb.useGravity = false;
+        rb.maxLinearVelocity = 100f;
         input = GetComponent<PlayerInput>();
         playerCollider = GetComponent<CapsuleCollider>();
         playerCam.GetComponent<Camera>().nearClipPlane = 0.03f;
@@ -118,6 +129,10 @@ public class PlayerMovement : MonoBehaviour
         }
 
         isCrouching = input.actions["Crouch"].IsPressed();
+        if (input.actions["Crouch"].WasPressedThisFrame())
+        {
+            crouchPressed = true;
+        }
 
         if (input.actions["Dash"].WasPressedThisFrame())
         {
@@ -202,35 +217,49 @@ public class PlayerMovement : MonoBehaviour
     }
     private Vector3 AirMove(Vector3 velocity, Vector3 direction)
     {
+        if (direction == Vector3.zero)
+        {
+            return velocity;
+        }
+
         float speed = velocity.magnitude;
 
-        float speedFactor = Mathf.Clamp01(speed / airControlThreshold);
+        float speedFactor = Mathf.Clamp01(
+            speed / airControlThreshold);
 
         float control = Mathf.Lerp(
-            airAcceleration, fastAirAcceleration, speedFactor
+            airAcceleration,
+            fastAirAcceleration,
+            speedFactor
         ) * airAccelerationMultiplier;
 
         if (dashJumpControlRemaining > 0f)
         {
-            control = control * dashJumpAirControlMultiplier;
+            control *= dashJumpAirControlMultiplier;
         }
 
         Vector3 wishDirection = direction.normalized;
 
-        float speedInDirection = Vector3.Dot(velocity, wishDirection);
+        float adjustedWishSpeed =
+            airWishSpeed * airControlMultiplier;
 
-        float adjustedWishSpeed = airWishSpeed * airControlMultiplier;
+        float speedInDirection =
+            Vector3.Dot(velocity, wishDirection);
 
-        float speedToAdd = adjustedWishSpeed - speedInDirection;
+        float speedToAdd =
+            adjustedWishSpeed - speedInDirection;
 
-        if (direction != Vector3.zero && speedToAdd > 0f)
+        if (speedToAdd > 0f)
         {
-            float addedSpeed = Mathf.Min(speedToAdd, control * Time.fixedDeltaTime);
+            float addedSpeed = Mathf.Min(
+                speedToAdd,
+                control * Time.fixedDeltaTime
+            );
 
-            velocity = velocity + wishDirection * addedSpeed;
+            velocity += wishDirection * addedSpeed;
         }
 
-        return Vector3.ClampMagnitude(velocity, Mathf.Max(maxAirSpeed, speed));
+        return velocity;
     }
 
     private bool TrySpendStamina(float amount)
@@ -321,6 +350,31 @@ public class PlayerMovement : MonoBehaviour
 
         return velocity;
     }
+        private void UpdateSprint()
+    {
+        if (isGrounded)
+        {
+            if (isCrouching || crouchProgress > 0.01f
+                || moveInput == Vector2.zero)
+            {
+                sprintTimer = 0f;
+            }
+            else
+            {
+                sprintTimer = Mathf.MoveTowards(
+                    sprintTimer,
+                    sprintDelay,
+                    Time.fixedDeltaTime
+                );
+            }
+        }
+
+        isSprinting = isGrounded
+            && !isCrouching
+            && crouchProgress <= 0.01f
+            && moveInput != Vector2.zero
+            && sprintTimer >= sprintDelay;
+    }
 
     void FixedUpdate()
     {
@@ -333,6 +387,8 @@ public class PlayerMovement : MonoBehaviour
             airJumpUsed = false;
             airDashUsed = false;
             airDashTimeRemaining = 0f;
+            downDashUsed = false;
+            downDashTapRemaining = 0f;
 
             activeJumpDrag = 0f;
             dashJumpControlRemaining = 0f;
@@ -369,10 +425,7 @@ public class PlayerMovement : MonoBehaviour
         float modelScaleY = Mathf.Lerp(1f, 0.6f, crouchProgress);
         playerModel.localScale = new Vector3(1f, modelScaleY, 1f);
         playerModel.localPosition = new Vector3(0f, centerY, 0f);
-        isSprinting = isGrounded
-            && !isCrouching
-            && crouchProgress <= 0.01f
-            && moveInput != Vector2.zero;
+        UpdateSprint();
 
         Quaternion yawRotation = Quaternion.Euler(0f, playerRotation, 0f);
 
@@ -493,7 +546,47 @@ public class PlayerMovement : MonoBehaviour
             }
         }
 
+        downDashTapRemaining = Mathf.Max(
+            0f,
+            downDashTapRemaining - Time.fixedDeltaTime
+        );
+
+        bool shouldDownDash = false;
+
+        if (crouchPressed && !isGrounded
+            && !isDashing && !startedAirDash
+            && !shouldAirJump && !shouldDashJump
+            && !downDashUsed)
+        {
+            if (downDashTapRemaining > 0f)
+            {
+                if (TrySpendStamina(downDashStaminaCost))
+                {
+                    shouldDownDash = true;
+                    downDashUsed = true;
+                }
+
+                downDashTapRemaining = 0f;
+            }
+            else
+            {
+                downDashTapRemaining = downDashWindow;
+            }
+        }
+
+        crouchPressed = false;
+
         bool justLanded = isGrounded && !wasGrounded;
+
+        if (justLanded)
+        {
+            landingMomentumRemaining = landingMomentumGrace;
+        }
+
+        if (!isGrounded)
+        {
+            landingMomentumRemaining = 0f;
+        }
 
         if (!isGrounded || !isCrouching)
         {
@@ -590,7 +683,14 @@ public class PlayerMovement : MonoBehaviour
         }
         else if (isGrounded)
         {
-            if (moveInput == Vector2.zero)
+            if (landingMomentumRemaining > 0f
+                && currentVelocity.magnitude > sprintSpeed
+                && !isCrouching
+                && !onSlope)
+            {
+                movement = currentVelocity;
+            }
+            else if (moveInput == Vector2.zero)
             {
                 changeSpeed = deceleration;
             }
@@ -664,6 +764,15 @@ public class PlayerMovement : MonoBehaviour
 
             jumpBufferRemaining = 0f;
         }
+        else if (shouldDownDash)
+        {
+            movement.y = Mathf.Min(
+                movement.y,
+                -downDashSpeed
+            );
+
+            jumpBufferRemaining = 0f;
+        }
         jumpRequested = false;
 
         rb.linearVelocity = movement;
@@ -675,7 +784,12 @@ public class PlayerMovement : MonoBehaviour
         if (isDashing)
         {
             dashTimeRemaining = Mathf.Max(0f, dashTimeRemaining - Time.fixedDeltaTime);
-        }    
+        }  
+
+        landingMomentumRemaining = Mathf.Max(
+            0f,
+            landingMomentumRemaining - Time.fixedDeltaTime
+        );  
 
         if (airDashTimeRemaining > 0f)
         {
@@ -755,20 +869,18 @@ public class PlayerMovement : MonoBehaviour
 
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 540, 240, 25),
+            $"Down Dash Available: {!downDashUsed && stamina >= downDashStaminaCost}");
         GUI.Label(new Rect(20, 440, 240, 25),
             $"Ground Angle: {groundAngle:F1}");
-
         GUI.Label(new Rect(20, 465, 240, 25),
             $"Slide Time: {slideGroundTime:F2}s");
-
         GUI.Label(new Rect(20, 490, 240, 25),
             $"Slide Grace: {slideGraceRemaining:F2}s");
-
         GUI.Label(new Rect(20, 515, 240, 25),
             $"On Slope: {onSlope}");
         GUI.Label(new Rect(20, 380, 240, 25),
             $"Air Dash Available: {!airDashUsed && stamina >= dashStaminaCost}");
-
         GUI.Label(new Rect(20, 405, 240, 25),
             $"Air Dash Remaining: {airDashTimeRemaining:F2}s");
 
