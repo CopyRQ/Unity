@@ -881,7 +881,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 620), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 625), "Movement Debug");
 
         GUI.Label(new Rect(20, 40, 240, 25),
         $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s");
