@@ -881,7 +881,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 550), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 620), "Movement Debug");
 
         GUI.Label(new Rect(20, 40, 240, 25),
         $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s");
@@ -908,7 +908,7 @@ public class PlayerMovement : MonoBehaviour
 
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
-        GUI.Label(new Rect(20, 600, 240, 25),
+        GUI.Label(new Rect(20, 565, 240, 25),
             $"Crouch Stored: {crouchStored}");
 
         GUI.Label(new Rect(20, 590, 240, 25),
