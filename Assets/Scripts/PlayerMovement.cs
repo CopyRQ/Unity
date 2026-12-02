@@ -252,6 +252,15 @@ public class PlayerMovement : MonoBehaviour
 
     [Header("Wall Jump")]
     [SerializeField]
+    private float wallJumpMaxLateralSpeed = 2.54f;
+
+    [SerializeField]
+    private float wallJumpLateralFalloffStart = 6.35f;
+
+    [SerializeField]
+    private float wallJumpLateralFalloffEnd = 13.97f;
+
+    [SerializeField]
     private float wallDetectionDistance = 0.2032f;
 
     [SerializeField]
@@ -276,6 +285,7 @@ public class PlayerMovement : MonoBehaviour
     private float wallJumpCooldown = 0.15f;
     private bool nearWall;
     private Vector3 wallNormal;
+    private Vector3 wallContactNormal;
     private int wallJumpCount;
     private float wallJumpFatigueRemaining;
     private float wallJumpCooldownRemaining;
@@ -287,6 +297,16 @@ public class PlayerMovement : MonoBehaviour
     private float wallJumpDragDuration = 0.5f;
 
     private float wallJumpDragRemaining;
+
+    [Header("Wall Sliding")]
+    [SerializeField]
+    private float wallSlideTerminalSpeed = 15.24f;
+
+    [SerializeField]
+    private float wallGripDistance = 0.05f;
+
+    private bool isWallSliding;
+    private float wallDistance;
 
     void Start()
     {
@@ -570,6 +590,9 @@ public class PlayerMovement : MonoBehaviour
     {
         nearWall = false;
         wallNormal = Vector3.zero;
+        wallContactNormal = Vector3.zero;
+
+        wallDistance = float.MaxValue;
 
         if (isGrounded)
         {
@@ -606,16 +629,54 @@ public class PlayerMovement : MonoBehaviour
                 )
             )
             {
-                if (Mathf.Abs(hit.normal.y) > 0.3f)
+                Vector3 axisPoint = new Vector3(
+                    center.x,
+                    Mathf.Clamp(hit.point.y, bottom.y, top.y),
+                    center.z
+                );
+
+                Vector3 contactNormal = (axisPoint - hit.point).normalized;
+
+                Vector3 horizontalNormal = new Vector3(contactNormal.x, 0f, contactNormal.z);
+
+                if (horizontalNormal.sqrMagnitude < 0.04f || contactNormal.y < -0.3f)
                 {
                     continue;
+                }
+
+                horizontalNormal.Normalize();
+
+                if (Mathf.Abs(hit.normal.y) > 0.3f)
+                {
+                    Vector3 sideOrigin = hit.point + horizontalNormal * 0.15f - Vector3.up * 0.08f;
+
+                    bool validSide = Physics.Raycast(
+                        sideOrigin,
+                        -horizontalNormal,
+                        out RaycastHit sideHit,
+                        0.3f,
+                        groundLayer,
+                        QueryTriggerInteraction.Ignore
+                    );
+
+                    if (
+                        !validSide
+                        || sideHit.collider != hit.collider
+                        || Mathf.Abs(sideHit.normal.y) > 0.3f
+                    )
+                    {
+                        continue;
+                    }
                 }
 
                 if (hit.distance < closestDistance)
                 {
                     closestDistance = hit.distance;
 
-                    wallNormal = new Vector3(hit.normal.x, 0f, hit.normal.z).normalized;
+                    wallDistance = Mathf.Max(0f, hit.distance - skin);
+
+                    wallNormal = horizontalNormal;
+                    wallContactNormal = contactNormal;
 
                     nearWall = true;
                 }
@@ -639,11 +700,30 @@ public class PlayerMovement : MonoBehaviour
 
         float verticalMultiplier = Mathf.Lerp(1f, 0.75f, Mathf.Max(0f, alignment));
 
-        Vector3 lateralVelocity = Vector3.ProjectOnPlane(velocity, wallNormal);
+        float inwardSpeed = Mathf.Min(0f, Vector3.Dot(velocity, wallNormal));
 
-        Vector3 launchVelocity = lateralVelocity + wallNormal * outwardSpeed;
+        Vector3 preservedVelocity = velocity - wallNormal * inwardSpeed;
 
-        launchVelocity.y = wallJumpUpSpeed * verticalMultiplier * fatiguePower;
+        Vector3 wallPush = wallContactNormal * outwardSpeed;
+
+        Vector3 launchVelocity = preservedVelocity + wallPush;
+        Vector3 wallTangent = Vector3.Cross(Vector3.up, wallNormal).normalized;
+
+        float lateralInput = Vector3.Dot(direction, wallTangent);
+
+        float alongWallSpeed = Mathf.Abs(Vector3.Dot(velocity, wallTangent));
+
+        float lateralPower =
+            1f
+            - Mathf.InverseLerp(
+                wallJumpLateralFalloffStart,
+                wallJumpLateralFalloffEnd,
+                alongWallSpeed
+            );
+
+        launchVelocity += wallTangent * lateralInput * wallJumpMaxLateralSpeed * lateralPower;
+
+        launchVelocity.y = (wallJumpUpSpeed * verticalMultiplier + wallPush.y) * fatiguePower;
 
         return launchVelocity;
     }
@@ -676,6 +756,29 @@ public class PlayerMovement : MonoBehaviour
         wallJumpDragRemaining = wallJumpDragDuration;
 
         return true;
+    }
+
+    private void UpdateWallSlide(Vector3 direction, Vector3 velocity)
+    {
+        isWallSliding = false;
+
+        if (isGrounded || !nearWall)
+        {
+            return;
+        }
+        if (wallDistance > wallGripDistance || Mathf.Abs(wallContactNormal.y) > 0.3f)
+        {
+            return;
+        }
+
+        if (velocity.y >= 0f)
+        {
+            return;
+        }
+
+        float alignment = Vector3.Dot(direction.normalized, wallNormal);
+
+        isWallSliding = alignment < -0.1f;
     }
 
     private Vector3 SlideMove(Vector3 velocity, Vector3 direction)
@@ -1162,8 +1265,37 @@ public class PlayerMovement : MonoBehaviour
         }
         jumpRequested = false;
 
+        UpdateWallSlide(inputDirection, movement);
+
+        float gravityAcceleration = baseGravity * gravityScale;
+
+        if (
+            isWallSliding
+            && !shouldWallJump
+            && !shouldAirJump
+            && !shouldDashJump
+            && !shouldDownDash
+            && !startedAirDash
+            && !isDashing
+        )
+        {
+            movement.y = Mathf.Max(movement.y, -wallSlideTerminalSpeed);
+
+            float remainingFallSpeed = movement.y + wallSlideTerminalSpeed;
+
+            gravityAcceleration = Mathf.Min(
+                gravityAcceleration,
+                remainingFallSpeed / Time.fixedDeltaTime
+            );
+        }
+        else
+        {
+            isWallSliding = false;
+        }
+
         rb.linearVelocity = movement;
-        rb.AddForce(Vector3.down * baseGravity * gravityScale, ForceMode.Acceleration);
+
+        rb.AddForce(Vector3.down * gravityAcceleration, ForceMode.Acceleration);
 
         if (isDashing)
         {
@@ -1233,7 +1365,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 320, 740), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 320, 890), "Movement Debug");
         GUI.Label(
             new Rect(20, 40, 240, 25),
             $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s"
@@ -1253,6 +1385,11 @@ public class PlayerMovement : MonoBehaviour
         GUI.Label(new Rect(20, 290, 240, 25), $"Dash Jump: {dashJumpResult}");
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 815, 300, 25), $"Wall Sliding: {isWallSliding}");
+
+        GUI.Label(new Rect(20, 840, 300, 25), $"Wall Distance: {wallDistance:F3}");
+
+        GUI.Label(new Rect(20, 865, 300, 25), $"Contact Normal Y: {wallContactNormal.y:F3}");
         GUI.Label(new Rect(20, 740, 300, 25), $"Near Wall: {nearWall}");
 
         GUI.Label(new Rect(20, 765, 300, 25), $"Wall Jumps: {wallJumpCount}");
