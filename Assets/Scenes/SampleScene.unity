@@ -805,7 +805,21 @@ MonoBehaviour:
   airDragPerFailedJump: 0.18
   maxFailedAirJumps: 5
   jumpPenaltyPerFailure: 0
+  jumpBufferTime: 0.12
   showMovementDebug: 1
+  maxStamina: 3
+  staminaRechargeTime: 3.5
+  airJumpSpeed: 5
+  dashSpeed: 14.7
+  dashDuration: 0.68
+  dashStaminaCost: 1
+  dashJumpWindowStart: 0.3
+  dashJumpWindowEnd: 0.55
+  dashJumpSpeed: 20.65
+  dashJumpHeightSpeed: 5
+  dashJumpStaminaCost: 1
+  dashJumpAirControlMultiplier: 1.3
+  dashJumpAirControlDuration: 0.25
 --- !u!54 &1054960058
 Rigidbody:
   m_ObjectHideFlags: 0

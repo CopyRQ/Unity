@@ -67,6 +67,12 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float dashJumpAirControlMultiplier = 1.3f;
     [SerializeField] private float dashJumpAirControlDuration = 0.25f;
     private float dashJumpControlRemaining;
+    [SerializeField] private float airDashSpeed = 17f;
+    [SerializeField] private float airDashDuration = 0.47f;
+    [SerializeField] private float airDashDirectionalCap = 17.8f;
+
+    private bool airDashUsed;
+    private float airDashTimeRemaining;
 
     void Start()
     {
@@ -176,6 +182,19 @@ public class PlayerMovement : MonoBehaviour
             && dashElapsed <= dashJumpWindowEnd;
     }
 
+    private Vector3 CalculateAirDashVelocity(Vector3 velocity, Vector3 direction)
+    {
+        Vector3 normalizedDirection = direction.normalized;
+
+        float speedInDirection = Vector3.Dot(velocity, normalizedDirection);
+
+        float speedAvailable = airDashDirectionalCap - speedInDirection;
+
+        float addedSpeed = Mathf.Clamp(speedAvailable, 0f, airDashSpeed);
+
+        return velocity + normalizedDirection * addedSpeed;
+    }
+
     void FixedUpdate()
     {
         stamina = Mathf.MoveTowards(stamina, maxStamina, Time.fixedDeltaTime / staminaRechargeTime);
@@ -187,6 +206,9 @@ public class PlayerMovement : MonoBehaviour
         if (isGrounded)
         {
             airJumpUsed = false;
+            airDashUsed = false;
+            airDashTimeRemaining = 0f;
+
             activeJumpDrag = 0f;
             dashJumpControlRemaining = 0f;
         }
@@ -268,6 +290,25 @@ public class PlayerMovement : MonoBehaviour
 
             dashJumpAttempted = false;
             dashJumpResult = "None";
+        }
+
+        bool startedAirDash = false;
+
+        if (dashRequested
+            && !isGrounded
+            && !airDashUsed
+            && dashTimeRemaining <= 0f
+            && airDashTimeRemaining <= 0f
+            && inputDirection != Vector3.zero
+            && TrySpendStamina(dashStaminaCost))
+        {
+            currentVelocity = CalculateAirDashVelocity(
+                currentVelocity, inputDirection);
+
+            airDashUsed = true;
+            startedAirDash = true;
+
+            airDashTimeRemaining = airDashDuration;
         }
 
         dashRequested = false;
@@ -364,6 +405,10 @@ public class PlayerMovement : MonoBehaviour
         {
             movement = dashDirection * dashSpeed;
         }
+        else if (startedAirDash)
+        {
+            movement = currentVelocity;
+        }
         else if (shouldJump)
         {
             movement = currentVelocity;
@@ -436,6 +481,12 @@ public class PlayerMovement : MonoBehaviour
             dashTimeRemaining = Mathf.Max(0f, dashTimeRemaining - Time.fixedDeltaTime);
         }    
 
+        if (airDashTimeRemaining > 0f)
+        {
+            airDashTimeRemaining = Mathf.Max(
+                0f, airDashTimeRemaining - Time.fixedDeltaTime);
+        }
+
         if (!isGrounded && !shouldDashJump)
         {
             dashJumpControlRemaining = Mathf.Max(
@@ -458,6 +509,10 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Dashing";
         }
+        else if (airDashTimeRemaining > 0f)
+        {
+            movementState = "Air Dashing";
+        }
         else if (!isGrounded)
         {
             movementState = "Airborne";
@@ -478,7 +533,7 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 390), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 440), "Movement Debug");
 
         GUI.Label(new Rect(20, 40, 240, 25), $"Speed: {horizontalSpeed:F2} m/s");
 
@@ -504,6 +559,11 @@ public class PlayerMovement : MonoBehaviour
 
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 380, 240, 25),
+            $"Air Dash Available: {!airDashUsed && stamina >= dashStaminaCost}");
+
+        GUI.Label(new Rect(20, 405, 240, 25),
+            $"Air Dash Remaining: {airDashTimeRemaining:F2}s");
 
         if (IsDashJumpWindowOpen()
             && !dashJumpAttempted
