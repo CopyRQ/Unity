@@ -31,16 +31,16 @@ public class PlayerMovement : MonoBehaviour
     private bool jumpRequested;
     [SerializeField] private float sprintSpeed = 10f;
     private bool isSprinting;
-    [SerializeField] private float sprintDelay = 0.8f;
-    private float sprintTimer;
+    private bool sprintBlocked;
     [SerializeField] private float crouchSpeed = 4f;
     private bool isCrouching;
     private CapsuleCollider playerCollider;
     [SerializeField] private Transform playerModel;
     [SerializeField] private float crouchTransitionSpeed = 15f;
     private float crouchProgress = 0f;
-    [SerializeField] private float acceleration = 60f;
-    [SerializeField] private float deceleration = 80f;
+    [SerializeField] private float groundAcceleration = 10f;
+    [SerializeField] private float groundFriction = 4f;
+    [SerializeField] private float stopSpeed = 2.54f;
     [SerializeField] private float airAcceleration = 24f;
     [SerializeField] private float fastAirAcceleration = 15f;
     [SerializeField] private float airWishSpeed = 6f;
@@ -51,8 +51,6 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float minimumSlideSpeed = 7f;
     private bool isSliding;
     private bool wasGrounded;
-    [SerializeField] private float landingMomentumGrace = 0.06f;
-    private float landingMomentumRemaining;
     [SerializeField] private float lateSlideDeceleration = 6f;
     [SerializeField] private float slopeSlideDeceleration = 0.2f;
     private float slideGraceRemaining;
@@ -63,14 +61,14 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float minimumSlideHopTime = 0.5f;
     [SerializeField] private float earlySlideHopMultiplier = 0.65f;
     private bool slideHopUsed;
+    private bool crouchStored;
+    private bool slideStored;
+    private bool slideHopAllowed;
     [SerializeField] private float baseAirDrag = 0.2f;
     [SerializeField] private float airDragPerFailedJump = 1.5f;
     [SerializeField] private int maxFailedAirJumps = 5;
-    [SerializeField] private float jumpPenaltyPerFailure = 0.04f;
     private int failedAirJumps = 0;
     private float activeJumpDrag = 0f;
-    [SerializeField] private float jumpBufferTime = 0.12f;
-    private float jumpBufferRemaining;
     [SerializeField] private bool showMovementDebug = true;
     [SerializeField] private float maxStamina = 3f;
     [SerializeField] private float staminaRechargeTime = 4.5f;
@@ -218,179 +216,240 @@ public class PlayerMovement : MonoBehaviour
 
         return !blocked;
     }
-    private Vector3 AirMove(Vector3 velocity, Vector3 direction)
-    {
-        if (direction == Vector3.zero)
+    private Vector3 ApplyGroundFriction(Vector3 velocity)
         {
-            return velocity;
+            float speed = velocity.magnitude;
+
+            if (speed < 0.01f)
+            {
+                return Vector3.zero;
+            }
+
+            float control = Mathf.Max(speed, stopSpeed);
+
+            float speedDrop = control
+                * groundFriction
+                * Time.fixedDeltaTime;
+
+            float newSpeed = Mathf.Max(0f, speed - speedDrop);
+
+            return velocity * (newSpeed / speed);
         }
-
-        float speed = velocity.magnitude;
-
-        float speedFactor = Mathf.Clamp01(
-            speed / airControlThreshold);
-
-        float control = Mathf.Lerp(
-            airAcceleration,
-            fastAirAcceleration,
-            speedFactor
-        ) * airAccelerationMultiplier;
-
-        if (dashJumpControlRemaining > 0f)
+    private Vector3 GroundMove(Vector3 velocity, Vector3 desiredMovement)
         {
-            control *= dashJumpAirControlMultiplier;
-        }
+            velocity = ApplyGroundFriction(velocity);
 
-        Vector3 wishDirection = direction.normalized;
+            float wishSpeed = desiredMovement.magnitude;
 
-        float adjustedWishSpeed =
-            airWishSpeed * airControlMultiplier;
+            if (wishSpeed < 0.01f)
+            {
+                return velocity;
+            }
 
-        float speedInDirection =
-            Vector3.Dot(velocity, wishDirection);
+            Vector3 wishDirection = desiredMovement.normalized;
 
-        float speedToAdd =
-            adjustedWishSpeed - speedInDirection;
+            float speedInDirection = Vector3.Dot(
+                velocity, wishDirection);
 
-        if (speedToAdd > 0f)
-        {
+            float speedToAdd = wishSpeed - speedInDirection;
+
+            if (speedToAdd <= 0f)
+            {
+                return velocity;
+            }
+
             float addedSpeed = Mathf.Min(
                 speedToAdd,
-                control * Time.fixedDeltaTime
+                groundAcceleration * wishSpeed * Time.fixedDeltaTime
             );
 
             velocity += wishDirection * addedSpeed;
-        }
 
-        return velocity;
-    }
+            return velocity;
+        }
+    private Vector3 AirMove(Vector3 velocity, Vector3 direction)
+        {
+            if (direction == Vector3.zero)
+            {
+                return velocity;
+            }
+
+            float speed = velocity.magnitude;
+
+            float speedFactor = Mathf.Clamp01(
+                speed / airControlThreshold);
+
+            float control = Mathf.Lerp(
+                airAcceleration,
+                fastAirAcceleration,
+                speedFactor
+            ) * airAccelerationMultiplier;
+
+            if (dashJumpControlRemaining > 0f)
+            {
+                control *= dashJumpAirControlMultiplier;
+            }
+
+            Vector3 wishDirection = direction.normalized;
+
+            float adjustedWishSpeed =
+                airWishSpeed * airControlMultiplier;
+
+            float speedInDirection =
+                Vector3.Dot(velocity, wishDirection);
+
+            float speedToAdd =
+                adjustedWishSpeed - speedInDirection;
+
+            if (speedToAdd > 0f)
+            {
+                float addedSpeed = Mathf.Min(
+                    speedToAdd,
+                    control * Time.fixedDeltaTime
+                );
+
+                velocity += wishDirection * addedSpeed;
+            }
+
+            return velocity;
+        }
 
     private bool TrySpendStamina(float amount)
-    {
-        if (stamina < amount)
         {
-            return false;
+            if (stamina < amount)
+            {
+                return false;
+            }
+
+            stamina = stamina - amount;
+
+            return true;
         }
-
-        stamina = stamina - amount;
-
-        return true;
-    }
 
     private bool IsDashJumpWindowOpen()
-    {
-        float dashElapsed = dashDuration - dashTimeRemaining;
+        {
+            float dashElapsed = dashDuration - dashTimeRemaining;
 
-        return dashTimeRemaining > 0f
-            && dashElapsed >= dashJumpWindowStart
-            && dashElapsed <= dashJumpWindowEnd;
-    }
+            return dashTimeRemaining > 0f
+                && dashElapsed >= dashJumpWindowStart
+                && dashElapsed <= dashJumpWindowEnd;
+        }
 
     private Vector3 CalculateAirDashVelocity(Vector3 velocity, Vector3 direction)
-    {
-        Vector3 normalizedDirection = direction.normalized;
+        {
+            Vector3 normalizedDirection = direction.normalized;
 
-        float speedInDirection = Vector3.Dot(velocity, normalizedDirection);
+            float speedInDirection = Vector3.Dot(velocity, normalizedDirection);
 
-        float speedAvailable = airDashDirectionalCap - speedInDirection;
+            float speedAvailable = airDashDirectionalCap - speedInDirection;
 
-        float addedSpeed = Mathf.Clamp(speedAvailable, 0f, airDashSpeed);
+            float addedSpeed = Mathf.Clamp(speedAvailable, 0f, airDashSpeed);
 
-        return velocity + normalizedDirection * addedSpeed;
-    }
+            return velocity + normalizedDirection * addedSpeed;
+        }
 
     private void CheckGround()
-    {
-        float radius = playerCollider.radius;
+        {
+            float radius = playerCollider.radius;
 
-        Vector3 probeOrigin = rb.position + playerCollider.center;
+            Vector3 probeOrigin = rb.position + playerCollider.center;
 
-        probeOrigin = probeOrigin - Vector3.up *
-            (playerCollider.height / 2f - radius);
+            probeOrigin = probeOrigin - Vector3.up *
+                (playerCollider.height / 2f - radius);
 
-        nearGround = Physics.SphereCast(
-            probeOrigin,
-            radius - 0.03f,
-            Vector3.down,
-            out RaycastHit groundHit,
-            groundProbeDistance,
-            groundLayer,
-            QueryTriggerInteraction.Ignore
-        );
+            nearGround = Physics.SphereCast(
+                probeOrigin,
+                radius - 0.03f,
+                Vector3.down,
+                out RaycastHit groundHit,
+                groundProbeDistance,
+                groundLayer,
+                QueryTriggerInteraction.Ignore
+            );
 
-        groundNormal = nearGround ? groundHit.normal : Vector3.up;
+            groundNormal = nearGround ? groundHit.normal : Vector3.up;
 
-        groundAngle = Vector3.Angle(groundNormal, Vector3.up);
+            groundAngle = Vector3.Angle(groundNormal, Vector3.up);
 
-        nearGround = nearGround && groundAngle <= maxGroundAngle;
+            nearGround = nearGround && groundAngle <= maxGroundAngle;
 
-        isGrounded = nearGround
-            && Vector3.Dot(rb.linearVelocity, groundNormal) <= 0.1f;
+            isGrounded = nearGround
+                && Vector3.Dot(rb.linearVelocity, groundNormal) <= 0.1f;
 
-        onSlope = isGrounded && groundAngle > 3f;
-    }
+            onSlope = isGrounded && groundAngle > 3f;
+        }
 
         private Vector3 SlideMove(Vector3 velocity)
-    {
-        velocity = Vector3.ProjectOnPlane(velocity, groundNormal);
-
-        float friction = slideDeceleration;
-
-        if (onSlope)
         {
-            friction = slopeSlideDeceleration;
-        }
-        else if (slideGraceRemaining <= 0f)
-        {
-            if (slideFromGroundDash)
+            velocity = Vector3.ProjectOnPlane(velocity, groundNormal);
+
+            float friction = slideDeceleration;
+
+            if (onSlope)
             {
-                friction = dashSlideLateFriction;
+                friction = slopeSlideDeceleration;
             }
-            else
+            else if (slideGraceRemaining <= 0f)
             {
-                friction = lateSlideDeceleration;
+                if (slideFromGroundDash)
+                {
+                    friction = dashSlideLateFriction;
+                }
+                else
+                {
+                    friction = lateSlideDeceleration;
+                }
             }
+
+            float speed = velocity.magnitude;
+
+            float speedDrop = speed * friction
+                * Time.fixedDeltaTime;
+
+            velocity = Vector3.MoveTowards(
+                velocity,
+                Vector3.zero,
+                speedDrop
+            );
+
+            return velocity;
         }
-
-        float speed = velocity.magnitude;
-
-        float speedDrop = speed * friction
-            * Time.fixedDeltaTime;
-
-        velocity = Vector3.MoveTowards(
-            velocity,
-            Vector3.zero,
-            speedDrop
-        );
-
-        return velocity;
-    }
         private void UpdateSprint()
-    {
-        if (isGrounded)
         {
-            if (isCrouching || crouchProgress > 0.01f
-                || moveInput == Vector2.zero)
+            isSprinting = isGrounded
+                && !sprintBlocked
+                && !isCrouching
+                && crouchProgress <= 0.01f
+                && moveInput != Vector2.zero;
+        }
+    private void UpdateCrouchStorage(bool shouldDownDash)
+        {
+            if (!isCrouching)
             {
-                sprintTimer = 0f;
+                crouchStored = false;
+                slideStored = false;
+
+                return;
             }
-            else
+
+            if (!isGrounded)
             {
-                sprintTimer = Mathf.MoveTowards(
-                    sprintTimer,
-                    sprintDelay,
-                    Time.fixedDeltaTime
-                );
+                if (wasGrounded && !isSliding && !crouchPressed)
+                {
+                    crouchStored = true;
+                }
+
+                if (crouchPressed || shouldDownDash)
+                {
+                    crouchStored = false;
+                }
+
+                if (!crouchStored)
+                {
+                    slideStored = true;
+                }
             }
         }
-
-        isSprinting = isGrounded
-            && !isCrouching
-            && crouchProgress <= 0.01f
-            && moveInput != Vector2.zero
-            && sprintTimer >= sprintDelay;
-    }
-
     void FixedUpdate()
     {
         stamina = Mathf.MoveTowards(stamina, maxStamina, Time.fixedDeltaTime / staminaRechargeTime);
@@ -478,8 +537,6 @@ public class PlayerMovement : MonoBehaviour
 
             currentVelocity = dashDirection * dashSpeed;
 
-            jumpBufferRemaining = 0f;
-
             dashJumpAttempted = false;
             dashJumpResult = "None";
         }
@@ -542,9 +599,7 @@ public class PlayerMovement : MonoBehaviour
             }
         }
 
-        jumpBufferRemaining = Mathf.Max(0f, jumpBufferRemaining - Time.fixedDeltaTime);
-
-        bool shouldJump = !isDashing && isGrounded && (jumpRequested || jumpBufferRemaining > 0f);
+        bool shouldJump = !isDashing && isGrounded && jumpRequested;
 
         bool shouldAirJump = false;
 
@@ -558,8 +613,6 @@ public class PlayerMovement : MonoBehaviour
             else
             {
                 failedAirJumps = Mathf.Min(failedAirJumps + 1, maxFailedAirJumps);
-
-                jumpBufferRemaining = jumpBufferTime;
             }
         }
 
@@ -591,21 +644,13 @@ public class PlayerMovement : MonoBehaviour
             }
         }
 
+        UpdateCrouchStorage(shouldDownDash);
+
         crouchPressed = false;
 
         bool justLanded = isGrounded && !wasGrounded;
 
-        if (justLanded)
-        {
-            landingMomentumRemaining = landingMomentumGrace;
-        }
-
-        if (!isGrounded)
-        {
-            landingMomentumRemaining = 0f;
-        }
-
-        if (!isGrounded || !isCrouching)
+        if (!isGrounded || !isCrouching || crouchStored)
         {
             isSliding = false;
         }
@@ -618,6 +663,8 @@ public class PlayerMovement : MonoBehaviour
                 slideGroundTime = 0f;
 
                 slideFromGroundDash = dashCancelledIntoSlide;
+
+                slideHopAllowed = slideStored && !slideFromGroundDash;
 
                 if (dashCancelledIntoSlide)
                 {
@@ -657,10 +704,13 @@ public class PlayerMovement : MonoBehaviour
             slideHopUsed = false;
         }
 
+        if (isSliding && !slideHopAllowed)
+        {
+            shouldJump = false;
+        }
+
         wasGrounded = isGrounded;
         wasOnSlope = onSlope;
-
-        float changeSpeed = acceleration;
 
         if (shouldDashJump)
         {
@@ -702,32 +752,11 @@ public class PlayerMovement : MonoBehaviour
         }
         else if (isGrounded)
         {
-            if (landingMomentumRemaining > 0f
-                && currentVelocity.magnitude > sprintSpeed
-                && !isCrouching
-                && !onSlope)
-            {
-                movement = currentVelocity;
-            }
-            else if (moveInput == Vector2.zero)
-            {
-                changeSpeed = deceleration;
-            }
+            movement = GroundMove(currentVelocity, movement);
         }
         else
         {
             movement = AirMove(currentVelocity, inputDirection);
-        }
-
-
-
-        if (isGrounded && !isDashing && !isSliding && !shouldJump)
-        {
-            movement = Vector3.MoveTowards(
-                currentVelocity,
-                movement,
-                changeSpeed * Time.fixedDeltaTime
-            );
         }
 
         if (!isGrounded && !isDashing)
@@ -764,27 +793,21 @@ public class PlayerMovement : MonoBehaviour
             dashJumpControlRemaining = dashJumpAirControlDuration;
 
             dashTimeRemaining = 0f;
-            jumpBufferRemaining = 0f;
 
             activeJumpDrag = failedAirJumps * airDragPerFailedJump;
             failedAirJumps = 0;
         }
         else if (shouldJump)
         {
-            float jumpStrength = Mathf.Max(0.8f, 1f - failedAirJumps * jumpPenaltyPerFailure);
-
-            movement.y = jumpSpeed * jumpStrength;
+            movement.y = jumpSpeed;
 
             activeJumpDrag = failedAirJumps * airDragPerFailedJump;
 
             failedAirJumps = 0;
-            jumpBufferRemaining = 0f;
         }
         else if (shouldAirJump)
         {
             movement.y = airJumpSpeed;
-
-            jumpBufferRemaining = 0f;
         }
         else if (shouldDownDash)
         {
@@ -792,8 +815,6 @@ public class PlayerMovement : MonoBehaviour
                 movement.y,
                 -downDashSpeed
             );
-
-            jumpBufferRemaining = 0f;
         }
         jumpRequested = false;
 
@@ -807,11 +828,6 @@ public class PlayerMovement : MonoBehaviour
         {
             dashTimeRemaining = Mathf.Max(0f, dashTimeRemaining - Time.fixedDeltaTime);
         }  
-
-        landingMomentumRemaining = Mathf.Max(
-            0f,
-            landingMomentumRemaining - Time.fixedDeltaTime
-        );  
 
         if (airDashTimeRemaining > 0f)
         {
@@ -892,6 +908,14 @@ public class PlayerMovement : MonoBehaviour
 
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 600, 240, 25),
+            $"Crouch Stored: {crouchStored}");
+
+        GUI.Label(new Rect(20, 590, 240, 25),
+            $"Slide Stored: {slideStored}");
+
+        GUI.Label(new Rect(20, 615, 240, 25),
+            $"Slide Hop Allowed: {slideHopAllowed}");
         GUI.Label(new Rect(20, 540, 240, 25),
             $"Down Dash Available: {!downDashUsed && stamina >= downDashStaminaCost}");
         GUI.Label(new Rect(20, 440, 240, 25),
