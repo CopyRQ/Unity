@@ -13,7 +13,11 @@ public class PlayerMovement : MonoBehaviour
     private float cameraRotation = 0f;
     private float playerRotation = 0f;
     [SerializeField] private LayerMask groundLayer;
-    [SerializeField] private float groundCheckDistance = 1.1f;
+    [SerializeField] private float groundProbeDistance = 0.1f;
+    [SerializeField] private float maxGroundAngle = 55f;
+    private Vector3 groundNormal = Vector3.up;
+    private float groundAngle;
+    private bool onSlope;
     private bool isGrounded;
     private bool nearGround;
     [SerializeField] private float jumpSpeed = 5f;
@@ -36,8 +40,15 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float slideDeceleration = 3f;
     [SerializeField] private float minimumSlideSpeed = 7f;
     private bool isSliding;
-    private bool slideRequested;
     private bool wasGrounded;
+    [SerializeField] private float lateSlideDeceleration = 6f;
+    [SerializeField] private float slopeSlideDeceleration = 0.2f;
+    private float slideGraceRemaining;
+    private float slideGroundTime;
+    private bool wasOnSlope;
+    [SerializeField] private float minimumSlideHopTime = 0.5f;
+    [SerializeField] private float earlySlideHopMultiplier = 0.65f;
+    private bool slideHopUsed;
     [SerializeField] private float airDragPerFailedJump = 1.5f;
     [SerializeField] private int maxFailedAirJumps = 5;
     [SerializeField] private float jumpPenaltyPerFailure = 0.04f;
@@ -93,11 +104,6 @@ public class PlayerMovement : MonoBehaviour
         lookInput = input.actions["Look"].ReadValue<Vector2>();
 
         isCrouching = input.actions["Crouch"].IsPressed();
-
-        if (input.actions["Crouch"].WasPressedThisFrame())
-        {
-            slideRequested = true;
-        }
 
         if (input.actions["Dash"].WasPressedThisFrame())
         {
@@ -195,13 +201,66 @@ public class PlayerMovement : MonoBehaviour
         return velocity + normalizedDirection * addedSpeed;
     }
 
+    private void CheckGround()
+    {
+        float radius = playerCollider.radius;
+
+        Vector3 probeOrigin = rb.position + playerCollider.center;
+
+        probeOrigin = probeOrigin - Vector3.up *
+            (playerCollider.height / 2f - radius);
+
+        nearGround = Physics.SphereCast(
+            probeOrigin,
+            radius - 0.03f,
+            Vector3.down,
+            out RaycastHit groundHit,
+            groundProbeDistance,
+            groundLayer,
+            QueryTriggerInteraction.Ignore
+        );
+
+        groundNormal = nearGround ? groundHit.normal : Vector3.up;
+
+        groundAngle = Vector3.Angle(groundNormal, Vector3.up);
+
+        nearGround = nearGround && groundAngle <= maxGroundAngle;
+
+        isGrounded = nearGround
+            && Vector3.Dot(rb.linearVelocity, groundNormal) <= 0.1f;
+
+        onSlope = isGrounded && groundAngle > 3f;
+    }
+
+        private Vector3 SlideMove(Vector3 velocity)
+    {
+        velocity = Vector3.ProjectOnPlane(velocity, groundNormal);
+
+        float friction = slideDeceleration;
+
+        if (onSlope)
+        {
+            friction = slopeSlideDeceleration;
+        }
+        else if (slideGraceRemaining <= 0f)
+        {
+            friction = lateSlideDeceleration;
+        }
+
+        velocity = Vector3.MoveTowards(
+            velocity,
+            Vector3.zero,
+            friction * Time.fixedDeltaTime
+        );
+
+        return velocity;
+    }
+
     void FixedUpdate()
     {
         stamina = Mathf.MoveTowards(stamina, maxStamina, Time.fixedDeltaTime / staminaRechargeTime);
 
-        nearGround = Physics.Raycast(rb.position, Vector3.down, groundCheckDistance, groundLayer, QueryTriggerInteraction.Ignore);
-
-        isGrounded = nearGround && rb.linearVelocity.y <= 0.1f;
+        CheckGround();
 
         if (isGrounded)
         {
@@ -313,11 +372,13 @@ public class PlayerMovement : MonoBehaviour
 
         dashRequested = false;
 
+        bool dashCancelledIntoSlide = false;
+
         if (dashTimeRemaining > 0f && isGrounded && isCrouching)
         {
             dashTimeRemaining = 0f;
 
-            slideRequested = true;
+            dashCancelledIntoSlide = true;
         }
 
         bool isDashing = dashTimeRemaining > 0f;
@@ -371,15 +432,32 @@ public class PlayerMovement : MonoBehaviour
 
         bool justLanded = isGrounded && !wasGrounded;
 
-        if (isGrounded && isCrouching && currentVelocity.magnitude >= minimumSlideSpeed)
+        if (!isGrounded || !isCrouching)
         {
-            if (slideRequested || justLanded)
+            isSliding = false;
+        }
+        else if (!isSliding)
+        {
+            if (currentVelocity.magnitude >= minimumSlideSpeed || onSlope)
             {
                 isSliding = true;
+
+                slideGroundTime = 0f;
+
+                if (dashCancelledIntoSlide)
+                {
+                    slideGraceRemaining = 1f;
+                }
+                else if (justLanded)
+                {
+                    slideGraceRemaining = 0.75f;
+                }
+                else
+                {
+                    slideGraceRemaining = 0.6f;
+                }
             }
         }
-
-        slideRequested = false;
 
         float slideEndSpeed = crouchSpeed;
 
@@ -388,12 +466,24 @@ public class PlayerMovement : MonoBehaviour
             slideEndSpeed = 0.05f;
         }
 
-        if (!isCrouching || (isGrounded && currentVelocity.magnitude <= slideEndSpeed))
+        if (isSliding && !onSlope
+            && currentVelocity.magnitude <= slideEndSpeed)
         {
             isSliding = false;
         }
 
+        if (isSliding && wasOnSlope && !onSlope)
+        {
+            slideGraceRemaining = 0.6f;
+        }
+
+        if (!isCrouching || (isGrounded && !isSliding))
+        {
+            slideHopUsed = false;
+        }
+
         wasGrounded = isGrounded;
+        wasOnSlope = onSlope;
 
         float changeSpeed = acceleration;
 
@@ -412,11 +502,28 @@ public class PlayerMovement : MonoBehaviour
         else if (shouldJump)
         {
             movement = currentVelocity;
+
+            if (isSliding)
+            {
+                if (slideHopUsed && slideGroundTime < minimumSlideHopTime)
+                {
+                    movement = movement * earlySlideHopMultiplier;
+                }
+
+                slideHopUsed = true;
+            }
         }
         else if (isSliding && isGrounded)
         {
-            movement = Vector3.zero;
-            changeSpeed = slideDeceleration;
+            movement = SlideMove(rb.linearVelocity);
+
+            slideGroundTime += Time.fixedDeltaTime;
+
+            if (!onSlope)
+            {
+                slideGraceRemaining = Mathf.Max(
+                    0f, slideGraceRemaining - Time.fixedDeltaTime);
+            }
         }
         else if (isGrounded)
         {
@@ -432,9 +539,13 @@ public class PlayerMovement : MonoBehaviour
 
 
 
-        if (isGrounded && !isDashing)
+        if (isGrounded && !isDashing && !isSliding && !shouldJump)
         {
-            movement = Vector3.MoveTowards(currentVelocity, movement, changeSpeed * Time.fixedDeltaTime);
+            movement = Vector3.MoveTowards(
+                currentVelocity,
+                movement,
+                changeSpeed * Time.fixedDeltaTime
+            );
         }
 
         if (!isGrounded && !isDashing)
@@ -442,7 +553,25 @@ public class PlayerMovement : MonoBehaviour
             movement = movement * Mathf.Exp(-activeJumpDrag * Time.fixedDeltaTime);
         }
 
-        movement.y = rb.linearVelocity.y;
+        if (!isGrounded || shouldJump || shouldDashJump)
+        {
+            movement.y = rb.linearVelocity.y;
+        }
+        else
+        {
+            if (!isSliding)
+            {
+                float targetSpeed = movement.magnitude;
+
+                movement = Vector3.ProjectOnPlane(
+                    movement, groundNormal).normalized * targetSpeed;
+            }
+
+            if (onSlope)
+            {
+                movement = movement - groundNormal * 0.5f;
+            }
+        }
 
         if (shouldDashJump)
         {
@@ -559,6 +688,17 @@ public class PlayerMovement : MonoBehaviour
 
         GUI.Label(new Rect(20, 315, 240, 25), $"Air Control Boost: {dashJumpControlRemaining:F2}s");
         Color previousColor = GUI.color;
+        GUI.Label(new Rect(20, 440, 240, 25),
+            $"Ground Angle: {groundAngle:F1}");
+
+        GUI.Label(new Rect(20, 465, 240, 25),
+            $"Slide Time: {slideGroundTime:F2}s");
+
+        GUI.Label(new Rect(20, 490, 240, 25),
+            $"Slide Grace: {slideGraceRemaining:F2}s");
+
+        GUI.Label(new Rect(20, 515, 240, 25),
+            $"On Slope: {onSlope}");
         GUI.Label(new Rect(20, 380, 240, 25),
             $"Air Dash Available: {!airDashUsed && stamina >= dashStaminaCost}");
 
