@@ -816,13 +816,15 @@ MonoBehaviour:
   airControlThreshold: 11.4
   airControlMultiplier: 1.44
   airAccelerationMultiplier: 1.1
-  slideDeceleration: 0.75
+  slideDeceleration: 0.1875
   minimumSlideSpeed: 8.9
   landingMomentumGrace: 0.06
-  lateSlideDeceleration: 6
-  slopeSlideDeceleration: 0.2
+  lateSlideDeceleration: 0.6875
+  slopeSlideDeceleration: 0.05
+  dashSlideLateFriction: 3.1875
   minimumSlideHopTime: 0.5
   earlySlideHopMultiplier: 0.65
+  baseAirDrag: 0.2
   airDragPerFailedJump: 0.18
   maxFailedAirJumps: 5
   jumpPenaltyPerFailure: 0

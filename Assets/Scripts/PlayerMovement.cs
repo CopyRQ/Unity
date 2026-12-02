@@ -56,11 +56,14 @@ public class PlayerMovement : MonoBehaviour
     [SerializeField] private float lateSlideDeceleration = 6f;
     [SerializeField] private float slopeSlideDeceleration = 0.2f;
     private float slideGraceRemaining;
+    [SerializeField] private float dashSlideLateFriction = 3.1875f;
+    private bool slideFromGroundDash;
     private float slideGroundTime;
     private bool wasOnSlope;
     [SerializeField] private float minimumSlideHopTime = 0.5f;
     [SerializeField] private float earlySlideHopMultiplier = 0.65f;
     private bool slideHopUsed;
+    [SerializeField] private float baseAirDrag = 0.2f;
     [SerializeField] private float airDragPerFailedJump = 1.5f;
     [SerializeField] private int maxFailedAirJumps = 5;
     [SerializeField] private float jumpPenaltyPerFailure = 0.04f;
@@ -339,13 +342,25 @@ public class PlayerMovement : MonoBehaviour
         }
         else if (slideGraceRemaining <= 0f)
         {
-            friction = lateSlideDeceleration;
+            if (slideFromGroundDash)
+            {
+                friction = dashSlideLateFriction;
+            }
+            else
+            {
+                friction = lateSlideDeceleration;
+            }
         }
+
+        float speed = velocity.magnitude;
+
+        float speedDrop = speed * friction
+            * Time.fixedDeltaTime;
 
         velocity = Vector3.MoveTowards(
             velocity,
             Vector3.zero,
-            friction * Time.fixedDeltaTime
+            speedDrop
         );
 
         return velocity;
@@ -460,6 +475,8 @@ public class PlayerMovement : MonoBehaviour
             dashDirection = inputDirection.normalized;
 
             dashTimeRemaining = dashDuration;
+
+            currentVelocity = dashDirection * dashSpeed;
 
             jumpBufferRemaining = 0f;
 
@@ -600,6 +617,8 @@ public class PlayerMovement : MonoBehaviour
 
                 slideGroundTime = 0f;
 
+                slideFromGroundDash = dashCancelledIntoSlide;
+
                 if (dashCancelledIntoSlide)
                 {
                     slideGraceRemaining = 1f;
@@ -649,7 +668,7 @@ public class PlayerMovement : MonoBehaviour
         }
         else if (isDashing)
         {
-            movement = dashDirection * dashSpeed;
+            movement = currentVelocity;
         }
         else if (startedAirDash)
         {
@@ -713,7 +732,10 @@ public class PlayerMovement : MonoBehaviour
 
         if (!isGrounded && !isDashing)
         {
-            movement = movement * Mathf.Exp(-activeJumpDrag * Time.fixedDeltaTime);
+            float totalAirDrag = baseAirDrag + activeJumpDrag;
+
+            movement *= Mathf.Exp(
+                -totalAirDrag * Time.fixedDeltaTime);
         }
 
         if (!isGrounded || shouldJump || shouldDashJump)
@@ -843,9 +865,10 @@ public class PlayerMovement : MonoBehaviour
         {
             movementState = "Idle";
         }
-        GUI.Box(new Rect(10, 10, 260, 440), "Movement Debug");
+        GUI.Box(new Rect(10, 10, 260, 550), "Movement Debug");
 
-        GUI.Label(new Rect(20, 40, 240, 25), $"Speed: {horizontalSpeed:F2} m/s");
+        GUI.Label(new Rect(20, 40, 240, 25),
+        $"Speed: {horizontalSpeed:F2} m/s | {horizontalSpeed * 39.37f:F0} u/s");
 
         GUI.Label(new Rect(20, 65, 240, 25), $"State: {movementState}");
 
